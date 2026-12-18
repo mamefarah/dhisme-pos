@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/supabase_service.dart';
+import '../../../core/utils/auth_identity.dart';
 import '../../../core/utils/password_policy.dart';
 import '../models/app_profile.dart';
 
@@ -10,8 +11,14 @@ class AuthRepository {
   String? get currentUserId => sb.auth.currentUser?.id;
   Map<String, dynamic>? get currentUserMetadata => sb.auth.currentUser?.userMetadata;
 
-  Future<void> signIn(String email, String password) async {
-    await sb.auth.signInWithPassword(email: email.trim(), password: password);
+  Future<void> signIn(String identifier, String password) async {
+    final String resolvedEmail;
+    try {
+      resolvedEmail = AuthIdentity.resolveLoginEmail(identifier);
+    } on FormatException catch (e) {
+      throw AuthException(e.message);
+    }
+    await sb.auth.signInWithPassword(email: resolvedEmail, password: password);
   }
 
   Future<void> signOut() => sb.auth.signOut();
@@ -32,6 +39,7 @@ class AuthRepository {
     String? storePhone,
     String? storeAddress,
   }) {
+    _enforceNotReservedEmail(email);
     _enforcePasswordPolicy(password);
     return sb.auth.signUp(
       email: email.trim(),
@@ -69,6 +77,7 @@ class AuthRepository {
     required String inviteCode,
     String? phone,
   }) {
+    _enforceNotReservedEmail(email);
     _enforcePasswordPolicy(password);
     return sb.auth.signUp(
       email: email.trim(),
@@ -92,6 +101,48 @@ class AuthRepository {
         'p_invite_code': inviteCode,
         'p_phone': phone,
       });
+
+  /// Calls the `admin-reset-password` Edge Function (requires active `super_admin` JWT).
+  /// Returns `true` if existing sessions were revoked.
+  Future<bool> adminResetPassword({
+    required String targetUserId,
+    required String newPassword,
+  }) async {
+    _enforcePasswordPolicy(newPassword);
+
+    try {
+      final response = await sb.functions.invoke(
+        'admin-reset-password',
+        body: {
+          'target_user_id': targetUserId,
+          'new_password': newPassword,
+        },
+      );
+
+      final data = response.data;
+      final map = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+
+      if (response.status >= 400 || map['ok'] == false) {
+        final errorMessage = map['error'] as String? ?? 'Could not reset password.';
+        throw AuthException(errorMessage, statusCode: response.status.toString());
+      }
+
+      return map['sessions_revoked'] as bool? ?? false;
+    } on FunctionException catch (e) {
+      final details = e.details;
+      final errorMessage = details is Map && details['error'] is String
+          ? details['error'] as String
+          : (e.reasonPhrase ?? 'Could not reset password.');
+      throw AuthException(errorMessage, statusCode: e.status.toString());
+    }
+  }
+
+  void _enforceNotReservedEmail(String email) {
+    if (!AuthIdentity.isReservedInternalEmail(email)) return;
+    throw const AuthException(
+      'This email domain is reserved for internal administrator accounts.',
+    );
+  }
 
   void _enforcePasswordPolicy(String password) {
     final issue = PasswordPolicy.validate(password);

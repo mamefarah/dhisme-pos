@@ -37,7 +37,9 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
             builder: (context, snapshot) {
               if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.error_outline, size: 48, color: Colors.red), const SizedBox(height: 12), Text(friendlyError(snapshot.error!, fallback: context.tr('Shaqaalaha lama soo gelin karin. Fadlan mar kale isku day.', 'Could not load employees. Please try again.')), textAlign: TextAlign.center), const SizedBox(height: 12), FilledButton.icon(onPressed: _reload, icon: const Icon(Icons.refresh), label: Text(context.tr('Mar kale isku day', 'Try Again')))])));
               if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-              final all = snapshot.data!;
+              final all = snapshot.data!
+                  .where((e) => (e['role'] as String?) != 'super_admin')
+                  .toList(growable: false);
               final employees = _search.isEmpty ? all : all.where((e) => (e['full_name'] as String).toLowerCase().contains(_search)).toList();
               if (all.isEmpty) return EmptyState(message: context.tr('Weli shaqaale ma jiro. Taabo + si aad invite code u samayso.', 'No employees yet. Tap + to create an invite code.'));
               if (employees.isEmpty) return EmptyState(message: context.tr('Shaqaale ku habboon raadinta lama helin.', 'No employees match your search.'));

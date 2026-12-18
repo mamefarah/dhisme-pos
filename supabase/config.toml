@@ -1,0 +1,5 @@
+# Supabase local / CLI configuration for Dhisme POS.
+# NOTE: Do NOT commit secrets or service-role keys to this file.
+
+[functions.admin-reset-password]
+verify_jwt = true

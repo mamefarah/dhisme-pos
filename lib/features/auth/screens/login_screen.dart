@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/i18n/app_language.dart';
+import '../../../core/utils/auth_identity.dart';
 import '../data/auth_repository.dart';
 import 'join_screen.dart';
 import 'signup_screen.dart';
@@ -34,7 +35,10 @@ class _LoginScreenState extends State<LoginScreen> {
           msg.contains('invalid email or password') ||
           msg.contains('email not found') ||
           msg.contains('wrong password')) {
-        return context.tr('Email-ka ama furaha sirta waa khaldan yahay. Fadlan hubi oo isku day mar kale.', 'Incorrect email or password. Please check and try again.');
+        return context.tr(
+          'Username/Email-ka ama furaha sirta waa khaldan yahay. Fadlan hubi oo isku day mar kale.',
+          'Incorrect username/email or password. Please check and try again.',
+        );
       }
       if (msg.contains('email not confirmed')) {
         return context.tr('Fadlan xaqiiji email-kaaga ka hor intaadan soo gelin.', 'Please confirm your email address before logging in.');
@@ -127,10 +131,30 @@ class _LoginScreenState extends State<LoginScreen> {
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
                       autocorrect: false,
-                      decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email_outlined)),
+                      decoration: InputDecoration(
+                        labelText: context.tr('Username ama Email', 'Username or Email'),
+                        prefixIcon: const Icon(Icons.person_outline),
+                      ),
                       validator: (v) {
-                        if (v == null || v.trim().isEmpty) return context.tr('Email waa loo baahan yahay', 'Email is required');
-                        if (!v.trim().contains('@')) return context.tr('Geli email sax ah', 'Enter a valid email address');
+                        final trimmed = v?.trim() ?? '';
+                        if (trimmed.isEmpty) {
+                          return context.tr(
+                            'Username ama email waa loo baahan yahay',
+                            'Username or email is required',
+                          );
+                        }
+                        if (trimmed.contains('@')) {
+                          if (!trimmed.contains('.')) {
+                            return context.tr('Geli email sax ah', 'Enter a valid email address');
+                          }
+                          return null;
+                        }
+                        if (!AuthIdentity.isValidUsername(trimmed)) {
+                          return context.tr(
+                            'Username waa 3-32 xaraf (xarfo, tiro, ., _, -)',
+                            'Username must be 3-32 characters (letters, digits, ., _, -)',
+                          );
+                        }
                         return null;
                       },
                     ),

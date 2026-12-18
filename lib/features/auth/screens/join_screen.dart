@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/utils/auth_identity.dart';
 import '../../../core/utils/errors.dart';
+import '../../../core/utils/password_policy.dart';
 import '../data/auth_repository.dart';
 
 class JoinScreen extends StatefulWidget {
@@ -74,7 +76,7 @@ class _JoinScreenState extends State<JoinScreen> {
       return 'An account with this email already exists. Try logging in instead.';
     }
     if (msg.contains('password') && msg.contains('weak')) {
-      return 'Password is too weak. Use at least 8 characters.';
+      return 'Password is too weak. Use at least 12 characters with uppercase, lowercase, a number, and a symbol.';
     }
     if (msg.contains('invalid email')) {
       return 'Please enter a valid email address.';
@@ -240,6 +242,9 @@ class _JoinScreenState extends State<JoinScreen> {
                     if (!v.trim().contains('@') || !v.trim().contains('.')) {
                       return 'Enter a valid email address';
                     }
+                    if (AuthIdentity.isReservedInternalEmail(v)) {
+                      return 'This email domain is reserved for internal administrator accounts.';
+                    }
                     return null;
                   },
                 ),
@@ -260,7 +265,9 @@ class _JoinScreenState extends State<JoinScreen> {
                   ),
                   validator: (v) {
                     if (v == null || v.isEmpty) return 'Password is required';
-                    if (v.length < 8) return 'Password must be at least 8 characters';
+                    if (PasswordPolicy.validate(v) != null) {
+                      return 'Password requires at least 12 characters with uppercase, lowercase, a number, and a symbol.';
+                    }
                     return null;
                   },
                 ),

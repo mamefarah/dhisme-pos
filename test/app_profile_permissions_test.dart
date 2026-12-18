@@ -42,8 +42,37 @@ void main() {
   });
 
   group('AppProfile role flags (drive AuthGate routing to Owner/Manager/SellerHomeScreen)', () {
+    test('super_admin can reset passwords and has no store-level owner/manager flags', () {
+      final admin = _profile('super_admin');
+      expect(admin.isSuperAdmin, isTrue);
+      expect(admin.canResetPasswords, isTrue);
+      expect(admin.isOwner, isFalse);
+      expect(admin.isManager, isFalse);
+      expect(admin.isSeller, isFalse);
+      expect(admin.canEditStoreSettings, isFalse);
+      expect(admin.canManageEmployees, isFalse);
+      expect(admin.canDecideApprovals, isFalse);
+      expect(admin.canReviewCashClosings, isFalse);
+      expect(admin.canViewReports, isFalse);
+    });
+
+    test('AppProfile.fromMap parses optional username', () {
+      final profile = AppProfile.fromMap({
+        'id': 'u-admin',
+        'store_id': 's1',
+        'full_name': 'Root Admin',
+        'role': 'super_admin',
+        'username': 'rootadmin',
+        'is_active': true,
+      });
+      expect(profile.username, 'rootadmin');
+      expect(profile.isSuperAdmin, isTrue);
+    });
+
     test('owner role routes to OwnerHomeScreen', () {
       final owner = _profile('owner');
+      expect(owner.isSuperAdmin, isFalse);
+      expect(owner.canResetPasswords, isFalse);
       expect(owner.isOwner, isTrue);
       expect(owner.isManager, isFalse);
       expect(owner.isSeller, isFalse);

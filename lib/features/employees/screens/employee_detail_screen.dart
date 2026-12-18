@@ -22,6 +22,8 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
   bool _loading = false;
   bool get _isEditingSelf => widget.employee['id'] == widget.currentUserId;
   bool get _isOwnerProfile => (widget.employee['role'] as String) == 'owner';
+  bool get _isSuperAdminProfile => (widget.employee['role'] as String) == 'super_admin';
+  bool get _isLockedProfile => _isOwnerProfile || _isSuperAdminProfile || _isEditingSelf;
 
   @override
   void initState() { super.initState(); _fullName = TextEditingController(text: widget.employee['full_name'] as String); _phone = TextEditingController(text: widget.employee['phone'] as String? ?? ''); _role = widget.employee['role'] as String; _isActive = widget.employee['is_active'] as bool? ?? true; }
@@ -39,7 +41,7 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
     } finally { if (mounted) setState(() => _loading = false); }
   }
 
-  String _roleLabel(String role) { switch (role) { case 'seller': return context.tr('Iibiye', 'Seller'); case 'manager': return context.tr('Maamule', 'Manager'); case 'owner': return context.tr('Milkiile', 'Owner'); default: return role; } }
+  String _roleLabel(String role) { switch (role) { case 'seller': return context.tr('Iibiye', 'Seller'); case 'manager': return context.tr('Maamule', 'Manager'); case 'owner': return context.tr('Milkiile', 'Owner'); case 'super_admin': return 'Super Admin'; default: return role; } }
 
   @override
   Widget build(BuildContext context) {
@@ -51,18 +53,18 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
         body: Form(key: _formKey, child: ListView(padding: const EdgeInsets.all(16), children: [
           if (_isEditingSelf) Card(color: Colors.amber.shade50, child: ListTile(leading: const Icon(Icons.info_outline, color: Colors.amber), title: Text(context.tr('Kani waa profile-kaaga.', 'This is your own profile.')), subtitle: Text(context.tr('Si aad magaca ama telefoonka u beddesho, isticmaal Settings.', 'To edit your name or phone, use Settings.')))),
           if (_isEditingSelf) const SizedBox(height: 12),
-          TextFormField(controller: _fullName, enabled: !_isEditingSelf, textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next, decoration: InputDecoration(labelText: context.tr('Magaca oo buuxa', 'Full name'), prefixIcon: const Icon(Icons.badge_outlined)), validator: (v) { if (v == null || v.trim().isEmpty) return context.tr('Magaca waa loo baahan yahay', 'Full name is required'); if (v.trim().length < 2) return context.tr('Magacu ugu yaraan waa 2 xaraf', 'Name must be at least 2 characters'); return null; }),
+          TextFormField(controller: _fullName, enabled: !_isEditingSelf && !_isSuperAdminProfile, textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.next, decoration: InputDecoration(labelText: context.tr('Magaca oo buuxa', 'Full name'), prefixIcon: const Icon(Icons.badge_outlined)), validator: (v) { if (v == null || v.trim().isEmpty) return context.tr('Magaca waa loo baahan yahay', 'Full name is required'); if (v.trim().length < 2) return context.tr('Magacu ugu yaraan waa 2 xaraf', 'Name must be at least 2 characters'); return null; }),
           const SizedBox(height: 12),
-          TextFormField(controller: _phone, enabled: !_isEditingSelf, keyboardType: TextInputType.phone, textInputAction: TextInputAction.done, decoration: InputDecoration(labelText: context.tr('Telefoon (ikhtiyaari)', 'Phone (optional)'), prefixIcon: const Icon(Icons.phone_outlined))),
+          TextFormField(controller: _phone, enabled: !_isEditingSelf && !_isSuperAdminProfile, keyboardType: TextInputType.phone, textInputAction: TextInputAction.done, decoration: InputDecoration(labelText: context.tr('Telefoon (ikhtiyaari)', 'Phone (optional)'), prefixIcon: const Icon(Icons.phone_outlined))),
           const SizedBox(height: 16),
-          if (_isOwnerProfile || _isEditingSelf)
-            ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(context.tr('Doorka', 'Role')), subtitle: Text(_roleLabel(_role).toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold)), trailing: _isOwnerProfile ? Chip(label: Text(context.tr('Doorka milkiilaha wuu xiran yahay', 'Owner role is locked'))) : null)
+          if (_isLockedProfile)
+            ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(context.tr('Doorka', 'Role')), subtitle: Text(_roleLabel(_role).toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold)), trailing: _isOwnerProfile ? Chip(label: Text(context.tr('Doorka milkiilaha wuu xiran yahay', 'Owner role is locked'))) : _isSuperAdminProfile ? Chip(label: Text(context.tr('Doorka maamulka guud wuu xiran yahay', 'Super admin role is locked'))) : null)
           else
             DropdownButtonFormField<String>(initialValue: _role, decoration: InputDecoration(labelText: context.tr('Doorka', 'Role'), prefixIcon: const Icon(Icons.admin_panel_settings_outlined)), items: [DropdownMenuItem(value: 'seller', child: Text(context.tr('Iibiye', 'Seller'))), DropdownMenuItem(value: 'manager', child: Text(context.tr('Maamule', 'Manager'))), DropdownMenuItem(value: 'owner', child: Text(context.tr('Milkiile', 'Owner')))], onChanged: (v) { if (v != null) setState(() => _role = v); }),
           const SizedBox(height: 16),
-          if (!_isEditingSelf) SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(context.tr('Akoon shaqaynaya', 'Account active')), subtitle: Text(_isActive ? context.tr('Shaqaaluhu wuu soo geli karaa app-ka.', 'Employee can log in and use the app.') : context.tr('Shaqaaluhu ma soo geli karo. Xogtiisu way jiraysaa.', 'Employee cannot log in. Their data is preserved.')), value: _isActive, onChanged: (v) => setState(() => _isActive = v)),
+          if (!_isEditingSelf && !_isSuperAdminProfile) SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(context.tr('Akoon shaqaynaya', 'Account active')), subtitle: Text(_isActive ? context.tr('Shaqaaluhu wuu soo geli karaa app-ka.', 'Employee can log in and use the app.') : context.tr('Shaqaaluhu ma soo geli karo. Xogtiisu way jiraysaa.', 'Employee cannot log in. Their data is preserved.')), value: _isActive, onChanged: (v) => setState(() => _isActive = v)),
           const SizedBox(height: 24),
-          if (!_isEditingSelf) FilledButton.icon(onPressed: _loading ? null : _save, icon: _loading ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.save), label: Text(context.tr('Kaydi Isbeddelka', 'Save Changes'))),
+          if (!_isEditingSelf && !_isSuperAdminProfile) FilledButton.icon(onPressed: _loading ? null : _save, icon: _loading ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.save), label: Text(context.tr('Kaydi Isbeddelka', 'Save Changes'))),
         ])),
       ),
     );

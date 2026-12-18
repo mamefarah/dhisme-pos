@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../dashboard/screens/manager_home_screen.dart';
 import '../../dashboard/screens/owner_home_screen.dart';
 import '../../dashboard/screens/seller_home_screen.dart';
+import '../../super_admin/screens/super_admin_home_screen.dart';
 import '../data/auth_repository.dart';
 import '../models/app_profile.dart';
 import 'login_screen.dart';
@@ -209,6 +210,7 @@ class _AuthGateState extends State<AuthGate> {
       return _AccountDeactivatedScreen(onLogout: _repo.signOut);
     }
 
+    if (_profile!.isSuperAdmin) return SuperAdminHomeScreen(profile: _profile!);
     if (_profile!.isOwner) return OwnerHomeScreen(profile: _profile!);
     if (_profile!.isManager) return ManagerHomeScreen(profile: _profile!);
     return SellerHomeScreen(profile: _profile!);

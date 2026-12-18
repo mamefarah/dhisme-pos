@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/i18n/app_language.dart';
+import '../../../core/utils/auth_identity.dart';
 import '../../../core/utils/errors.dart';
+import '../../../core/utils/password_policy.dart';
 import '../data/auth_repository.dart';
 
 class SignupScreen extends StatefulWidget {
@@ -74,7 +76,10 @@ class _SignupScreenState extends State<SignupScreen> {
       return context.tr('Email-kan akoon ayaa hore ugu diiwaangashan. Soo gal halkii aad akoon cusub samayn lahayd.', 'An account with this email already exists. Try logging in instead.');
     }
     if (msg.contains('password') && msg.contains('weak')) {
-      return context.tr('Furaha sirta waa daciif. Isticmaal ugu yaraan 8 xaraf.', 'Password is too weak. Use at least 8 characters.');
+      return context.tr(
+        'Furaha sirta waa daciif. Isticmaal ugu yaraan 12 xaraf, xaraf weyn, xaraf yar, lambar, iyo calaamad.',
+        'Password is too weak. Use at least 12 characters with uppercase, lowercase, a number, and a symbol.',
+      );
     }
     if (msg.contains('invalid email')) {
       return context.tr('Fadlan geli email sax ah.', 'Please enter a valid email address.');
@@ -154,6 +159,12 @@ class _SignupScreenState extends State<SignupScreen> {
                     validator: (v) {
                       if (v == null || v.trim().isEmpty) return context.tr('Email waa loo baahan yahay', 'Email is required');
                       if (!v.trim().contains('@') || !v.trim().contains('.')) return context.tr('Geli email sax ah', 'Enter a valid email address');
+                      if (AuthIdentity.isReservedInternalEmail(v)) {
+                        return context.tr(
+                          'Domain-kan email waxaa loo xajiyay akoonnada maamulka guud.',
+                          'This email domain is reserved for internal administrator accounts.',
+                        );
+                      }
                       return null;
                     },
                   ),
@@ -173,7 +184,12 @@ class _SignupScreenState extends State<SignupScreen> {
                     ),
                     validator: (v) {
                       if (v == null || v.isEmpty) return context.tr('Furaha sirta waa loo baahan yahay', 'Password is required');
-                      if (v.length < 8) return context.tr('Furaha sirta ugu yaraan waa 8 xaraf', 'Password must be at least 8 characters');
+                      if (PasswordPolicy.validate(v) != null) {
+                        return context.tr(
+                          'Ugu yaraan 12 xaraf, xaraf weyn, xaraf yar, lambar, iyo calaamad.',
+                          'Password requires at least 12 characters with uppercase, lowercase, a number, and a symbol.',
+                        );
+                      }
                       return null;
                     },
                   ),
