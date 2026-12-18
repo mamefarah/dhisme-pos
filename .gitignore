@@ -16,3 +16,7 @@ android/local.properties
 .vscode/
 
 supabase/.temp/
+
+android/key.properties
+android/*.jks
+android/*.keystore
