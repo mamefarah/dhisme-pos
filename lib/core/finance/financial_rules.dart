@@ -1,3 +1,5 @@
+import '../utils/money.dart';
+
 class FinancialRules {
   const FinancialRules._();
 
@@ -11,23 +13,35 @@ class FinancialRules {
     required double saleTotal,
     required Iterable<double> paymentAmounts,
   }) {
-    if (saleTotal <= 0) return false;
-    final amounts = paymentAmounts.toList(growable: false);
-    if (amounts.isEmpty || amounts.any((amount) => amount <= 0)) return false;
-    final sum = amounts.fold<double>(0, (total, amount) => total + amount);
-    return (sum - saleTotal).abs() <= moneyTolerance;
+    final saleCents = _tryCents(saleTotal);
+    if (saleCents == null || saleCents <= 0) {
+      return false;
+    }
+    final amounts = paymentAmounts.map(_tryCents).toList(growable: false);
+    if (amounts.isEmpty ||
+        amounts.any((amount) => amount == null || amount <= 0)) {
+      return false;
+    }
+    return amounts
+            .cast<int>()
+            .fold<int>(0, (total, amount) => total + amount) ==
+        saleCents;
   }
 
   static String purchasePaymentStatus({
     required double total,
     required double paid,
   }) {
-    if (total <= 0) throw ArgumentError.value(total, 'total', 'Must be positive');
-    if (paid < 0 || paid - total > moneyTolerance) {
+    final totalCents = _tryCents(total);
+    final paidCents = _tryCents(paid);
+    if (totalCents == null || totalCents <= 0) {
+      throw ArgumentError.value(total, 'total', 'Must be positive');
+    }
+    if (paidCents == null || paidCents < 0 || paidCents > totalCents) {
       throw ArgumentError.value(paid, 'paid', 'Must be between zero and total');
     }
-    if (paid <= moneyTolerance) return 'unpaid';
-    if ((paid - total).abs() <= moneyTolerance) return 'paid';
+    if (paidCents == 0) return 'unpaid';
+    if (paidCents == totalCents) return 'paid';
     return 'partial';
   }
 
@@ -49,10 +63,10 @@ class FinancialRules {
   }) {
     if (minimumUnitPrice < 0) return false;
     return effectiveUnitPrice(
-          unitPrice: unitPrice,
-          discountRate: discountRate,
-        ) +
-        moneyTolerance >=
+              unitPrice: unitPrice,
+              discountRate: discountRate,
+            ) +
+            moneyTolerance >=
         minimumUnitPrice;
   }
 
@@ -109,7 +123,12 @@ class FinancialRules {
     required double alreadyRefundedAmount,
     required double requestedQuantity,
   }) {
-    if (lineTotal < 0 || soldQuantity <= 0) {
+    final lineTotalCents = _tryCents(lineTotal);
+    final alreadyRefundedCents = _tryCents(alreadyRefundedAmount);
+    if (lineTotalCents == null ||
+        lineTotalCents < 0 ||
+        alreadyRefundedCents == null ||
+        soldQuantity <= 0) {
       throw ArgumentError('Line total and sold quantity are invalid');
     }
     if (!returnQuantityAllowed(
@@ -119,8 +138,7 @@ class FinancialRules {
     )) {
       throw ArgumentError('Requested return quantity is invalid');
     }
-    if (alreadyRefundedAmount < 0 ||
-        alreadyRefundedAmount - lineTotal > moneyTolerance) {
+    if (alreadyRefundedCents < 0 || alreadyRefundedCents > lineTotalCents) {
       throw ArgumentError('Already refunded amount is invalid');
     }
 
@@ -128,26 +146,41 @@ class FinancialRules {
       sold: soldQuantity,
       alreadyReturned: alreadyReturnedQuantity,
     );
-    final remainingAmount =
-        (lineTotal - alreadyRefundedAmount).clamp(0.0, double.infinity).toDouble();
+    final remainingAmountCents =
+        (lineTotalCents - alreadyRefundedCents).clamp(0, lineTotalCents);
 
     if ((requestedQuantity - remainingQuantity).abs() <= strictTolerance) {
-      return _roundMoney(remainingAmount);
+      return remainingAmountCents / 100;
     }
 
-    final proportional =
-        _roundMoney(lineTotal * requestedQuantity / soldQuantity);
-    return proportional > remainingAmount ? _roundMoney(remainingAmount) : proportional;
+    final proportionalCents =
+        (lineTotalCents * requestedQuantity / soldQuantity).round();
+    return (proportionalCents > remainingAmountCents
+            ? remainingAmountCents
+            : proportionalCents) /
+        100;
   }
 
   static double expectedCash({
     required Iterable<double> inflows,
     required Iterable<double> outflows,
   }) {
-    final incoming = inflows.fold<double>(0, (total, value) => total + value);
-    final outgoing = outflows.fold<double>(0, (total, value) => total + value);
-    return incoming - outgoing;
+    final incoming = inflows
+        .map(_tryCents)
+        .whereType<int>()
+        .fold<int>(0, (total, value) => total + value);
+    final outgoing = outflows
+        .map(_tryCents)
+        .whereType<int>()
+        .fold<int>(0, (total, value) => total + value);
+    return (incoming - outgoing) / 100;
   }
 
-  static double _roundMoney(double value) => (value * 100).round() / 100;
+  static int? _tryCents(num value) {
+    try {
+      return centsFromValue(value);
+    } on FormatException {
+      return null;
+    }
+  }
 }
