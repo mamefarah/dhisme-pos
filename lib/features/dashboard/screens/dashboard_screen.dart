@@ -10,7 +10,9 @@ import '../../customers/screens/customers_screen.dart';
 import '../../notifications/data/notifications_repository.dart';
 import '../../notifications/screens/notifications_screen.dart';
 import '../../products/screens/products_screen.dart';
+import '../../reports/screens/reports_screen.dart';
 import '../../sales/screens/sales_history_screen.dart';
+import '../../suppliers/screens/suppliers_screen.dart';
 import '../data/dashboard_repository.dart';
 import '../widgets/weekly_sales_chart.dart';
 
@@ -71,6 +73,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             profile: widget.profile,
             initialFilter: lowStock ? StockFilter.lowStock : StockFilter.all),
       ));
+
+  void _goReports() => Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ReportsScreen(profile: widget.profile)));
+
+  void _goSuppliers() => Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => SuppliersScreen(profile: widget.profile)));
 
   void _goCustomers({bool debtOnly = false}) =>
       Navigator.of(context).push(MaterialPageRoute(
@@ -198,7 +206,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                   _AttentionRow(
                     icon: Icons.warning_amber,
-                    title: context.tr('Alaab Kaydkeedu Yar Yahay', 'Low Stock Items'),
+                    title: context.tr('Alaab yar ama dhammaatay', 'Low or out of stock'),
                     value: '$lowStock',
                     tone: lowStock > 0 ? StatusTone.warning : StatusTone.neutral,
                     onTap: () => _goProducts(lowStock: true),
@@ -242,12 +250,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           icon: Icons.trending_up,
                           title: context.tr('Faa’iido guud maanta', 'Daily gross profit'),
                           cents: _cents(daily['gross_profit']),
-                          onTap: _goSales),
+                          onTap: _goReports),
                       _MetricTile(
                           icon: Icons.insights_outlined,
                           title: context.tr('Faa’iido toddobaadle', 'Weekly gross profit'),
                           cents: _cents(weekly['gross_profit']),
-                          onTap: _goSales),
+                          onTap: _goReports),
                     ]),
                     _MetricRow(children: [
                       _MetricTile(
@@ -259,7 +267,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           icon: Icons.local_shipping_outlined,
                           title: context.tr('Deyn alaab-qeybiye', 'Supplier payables'),
                           cents: _cents(s['supplier_payables']),
-                          onTap: _goProducts),
+                          onTap: _goSuppliers),
                     ]),
                     _MetricRow(children: [
                       _MetricTile(

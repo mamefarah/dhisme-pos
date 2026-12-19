@@ -37,6 +37,8 @@ class Product {
 
   bool get isLowStock => currentStock > 0 && currentStock <= minimumStock;
   bool get isOutOfStock => currentStock <= 0;
+  /// Same rule as `low_stock_items` in dashboard_stats, so the dashboard count matches this list.
+  bool get needsRestock => currentStock <= minimumStock;
 
   factory Product.fromMap(Map<String, dynamic> map) {
     final cat = map['categories'] as Map<String, dynamic>?;

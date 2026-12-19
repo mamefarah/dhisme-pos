@@ -8,15 +8,16 @@ import '../data/reports_repository.dart';
 enum _Period { thisWeek, thisMonth, lastMonth, allTime }
 
 class ReportsScreen extends StatefulWidget {
-  const ReportsScreen({super.key, required this.profile});
+  const ReportsScreen({super.key, required this.profile, this.repository});
   final AppProfile profile;
+  final ReportsRepository? repository;
 
   @override
   State<ReportsScreen> createState() => _ReportsScreenState();
 }
 
 class _ReportsScreenState extends State<ReportsScreen> {
-  final _repo = ReportsRepository();
+  late final _repo = widget.repository ?? ReportsRepository();
   _Period _period = _Period.thisMonth;
   late Future<(Map<String, dynamic>, List<Map<String, dynamic>>, Map<String, dynamic>)> _future;
 
@@ -61,7 +62,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       builder: (context, _) => Scaffold(
         appBar: AppBar(title: Text(context.tr('Warbixinta Iibka', 'Sales Reports')), actions: [IconButton(onPressed: _reload, icon: const Icon(Icons.refresh), tooltip: context.tr('Cusboonaysii', 'Refresh'))]),
         body: Column(children: [
-          SizedBox(height: 44, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), children: [
+          SizedBox(height: 56, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), children: [
             _Chip(label: context.tr('Toddobaadkan', 'This Week'), selected: _period == _Period.thisWeek, onTap: () { setState(() => _period = _Period.thisWeek); _reload(); }),
             const SizedBox(width: 8),
             _Chip(label: context.tr('Bishan', 'This Month'), selected: _period == _Period.thisMonth, onTap: () { setState(() => _period = _Period.thisMonth); _reload(); }),
@@ -87,12 +88,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   if (total == 0) Text(context.tr('Muddadan iib dhammaaday ma jiro.', 'No completed sales in this period.'), style: const TextStyle(color: Colors.black45, fontSize: 13)) else ...[
                     _PaymentRow(label: context.tr('Caddaan', 'Cash'), amount: ((summary['cash'] as num?) ?? 0).toDouble()),
                     _PaymentRow(label: context.tr('Bangiga', 'Bank'), amount: ((summary['bank'] as num?) ?? 0).toDouble()),
-                    _PaymentRow(label: 'Mobile Money', amount: ((summary['mobile_money'] as num?) ?? 0).toDouble()),
+                    _PaymentRow(label: context.tr('Lacagta dhijitaalka', 'Mobile money'), amount: ((summary['mobile_money'] as num?) ?? 0).toDouble()),
                     _PaymentRow(label: context.tr('Deyn', 'Credit'), amount: ((summary['credit'] as num?) ?? 0).toDouble()),
                   ],
                 ])),
                 const SizedBox(height: 12),
-                if ((profit['has_cost_data'] as bool? ?? false)) _SectionCard(icon: Icons.trending_up, title: '${context.tr('Faa’iidada Guud', 'Gross Profit')} — $titleSuffix', child: Column(children: [
+                if (count > 0 && !(profit['has_cost_data'] as bool? ?? false))
+                  _SectionCard(icon: Icons.trending_up, title: '${context.tr('Faa’iidada Guud', 'Gross Profit')} — $titleSuffix', child: Text(
+                      context.tr('Faa’iidada lama muujin karo: iibyadan waxaa la sameeyay iyadoo alaabta aan lahayn qiimaha iibsiga. Ku dar qiimaha iibsiga alaabtaada si iibka soo socda faa’iidadiisu u muuqato.',
+                          'Profit is not shown: these sales were made while products had no buying price. Add buying prices to your products so future sales show profit.'),
+                      style: const TextStyle(color: Color(0xFF3F4F66), fontSize: 13)))
+                else if (profit['has_cost_data'] as bool? ?? false) _SectionCard(icon: Icons.trending_up, title: '${context.tr('Faa’iidada Guud', 'Gross Profit')} — $titleSuffix', child: Column(children: [
                   _PaymentRow(label: context.tr('Dakhliga', 'Revenue'), amount: ((profit['total_revenue'] as num?) ?? 0).toDouble()),
                   _PaymentRow(label: context.tr('Qiimaha Alaabta', 'Cost of Goods'), amount: ((profit['total_cost'] as num?) ?? 0).toDouble()),
                   const Divider(height: 16),
@@ -156,5 +162,18 @@ class _Chip extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) { final c = Theme.of(context).colorScheme.primary; return GestureDetector(onTap: onTap, child: AnimatedContainer(duration: const Duration(milliseconds: 150), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6), decoration: BoxDecoration(color: selected ? c.withValues(alpha: 0.15) : Colors.grey.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(20), border: Border.all(color: selected ? c : Colors.grey.shade300)), child: Text(label, style: TextStyle(fontSize: 12, fontWeight: selected ? FontWeight.bold : FontWeight.normal, color: selected ? c : Colors.black54)))); }
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme.primary;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onTap(),
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      showCheckmark: selected,
+      selectedColor: c.withValues(alpha: 0.15),
+      backgroundColor: Colors.white,
+      side: BorderSide(color: selected ? c : Colors.grey.shade400),
+      labelStyle: TextStyle(fontSize: 14, fontWeight: selected ? FontWeight.bold : FontWeight.w500, color: Colors.black87),
+    );
+  }
 }

@@ -15,16 +15,17 @@ import 'product_form_screen.dart';
 enum StockFilter { all, inStock, lowStock, outOfStock }
 
 class ProductsScreen extends StatefulWidget {
-  const ProductsScreen({super.key, required this.profile, this.initialFilter = StockFilter.all});
+  const ProductsScreen({super.key, required this.profile, this.initialFilter = StockFilter.all, this.repository});
   final AppProfile profile;
   final StockFilter initialFilter;
+  final ProductRepository? repository;
 
   @override
   State<ProductsScreen> createState() => _ProductsScreenState();
 }
 
 class _ProductsScreenState extends State<ProductsScreen> {
-  final _repo = ProductRepository();
+  late final _repo = widget.repository ?? ProductRepository();
   final _search = TextEditingController();
   late Future<List<Product>> _future;
   late StockFilter _filter;
@@ -42,14 +43,29 @@ class _ProductsScreenState extends State<ProductsScreen> {
     super.dispose();
   }
 
-  void _reload() => setState(() => _future = _repo.listProducts(search: _search.text));
+  // The whole catalogue is already loaded, so search filters locally instead of refetching per keystroke.
+  void _reload() => setState(() => _future = _repo.listProducts());
 
-  List<Product> _applyFilter(List<Product> all) {
+  Future<void> _addProduct() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductFormScreen(profile: widget.profile)));
+    _reload();
+  }
+
+  List<Product> _applyFilter(List<Product> loaded) {
+    final q = _search.text.trim().toLowerCase();
+    final all = q.isEmpty
+        ? loaded
+        : loaded
+            .where((p) =>
+                p.name.toLowerCase().contains(q) ||
+                (p.sku?.toLowerCase().contains(q) ?? false) ||
+                (p.barcode?.toLowerCase().contains(q) ?? false))
+            .toList();
     switch (_filter) {
       case StockFilter.inStock:
-        return all.where((p) => !p.isOutOfStock && !p.isLowStock).toList();
+        return all.where((p) => !p.needsRestock).toList();
       case StockFilter.lowStock:
-        return all.where((p) => p.isLowStock).toList();
+        return all.where((p) => p.needsRestock).toList();
       case StockFilter.outOfStock:
         return all.where((p) => p.isOutOfStock).toList();
       case StockFilter.all:
@@ -71,10 +87,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 icon: const Icon(Icons.more_vert),
                 tooltip: context.tr('Doorashooyin kale', 'More options'),
                 onSelected: (value) async {
-                  if (value == 'add_product') {
-                    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductFormScreen(profile: widget.profile)));
-                    _reload();
-                  } else if (value == 'suppliers') {
+                  if (value == 'suppliers') {
                     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => SuppliersScreen(profile: widget.profile)));
                   } else if (value == 'purchases') {
                     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PurchasesScreen(profile: widget.profile)));
@@ -85,7 +98,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   }
                 },
                 itemBuilder: (_) => [
-                  PopupMenuItem(value: 'add_product', child: ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.add), title: Text(context.tr('Ku dar alaab', 'Add product')))),
                   PopupMenuItem(value: 'categories', child: ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.label_outlined), title: Text(context.tr('Qaybaha', 'Categories')))),
                   PopupMenuItem(value: 'suppliers', child: ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.local_shipping_outlined), title: Text(context.tr('Alaab-qeybiyeyaasha', 'Suppliers')))),
                   PopupMenuItem(value: 'purchases', child: ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.shopping_cart_outlined), title: Text(context.tr('Iibsiyada', 'Purchases')))),
@@ -93,6 +105,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
               ),
           ],
         ),
+        floatingActionButton: canEdit
+            ? FloatingActionButton.extended(
+                onPressed: _addProduct,
+                icon: const Icon(Icons.add),
+                label: Text(context.tr('Ku dar alaab', 'Add product')),
+              )
+            : null,
         body: Column(
           children: [
             Padding(
@@ -100,12 +119,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
               child: TextField(
                 controller: _search,
                 decoration: InputDecoration(prefixIcon: const Icon(Icons.search), labelText: context.tr('Raadi alaabta', 'Search products'), isDense: true),
-                onChanged: (_) => _reload(),
+                onChanged: (_) => setState(() {}),
               ),
             ),
             const SizedBox(height: 8),
             SizedBox(
-              height: 36,
+              height: 56,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -114,7 +133,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   const SizedBox(width: 8),
                   _FilterChip(label: context.tr('Kayd leh', 'In Stock'), selected: _filter == StockFilter.inStock, color: Colors.green, onTap: () => setState(() => _filter = StockFilter.inStock)),
                   const SizedBox(width: 8),
-                  _FilterChip(label: context.tr('Kayd yar', 'Low Stock'), selected: _filter == StockFilter.lowStock, color: Colors.orange, onTap: () => setState(() => _filter = StockFilter.lowStock)),
+                  _FilterChip(label: context.tr('Kayd yar ama dhammaaday', 'Low or out'), selected: _filter == StockFilter.lowStock, color: Colors.orange, onTap: () => setState(() => _filter = StockFilter.lowStock)),
                   const SizedBox(width: 8),
                   _FilterChip(label: context.tr('Kayd ma leh', 'Out of Stock'), selected: _filter == StockFilter.outOfStock, color: Colors.red, onTap: () => setState(() => _filter = StockFilter.outOfStock)),
                 ],
@@ -140,13 +159,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
                   final filtered = _applyFilter(snapshot.data!);
                   if (snapshot.data!.isEmpty) {
-                    return EmptyState(message: canEdit ? context.tr('Weli alaab ma jirto. Taabo ⋮ kadib Ku dar alaab.', 'No products yet. Tap ⋮ → Add product.') : context.tr('Weli alaab ma jirto.', 'No products yet.'));
+                    return EmptyState(message: canEdit ? context.tr('Weli alaab ma jirto. Taabo "Ku dar alaab".', 'No products yet. Tap "Add product".') : context.tr('Weli alaab ma jirto.', 'No products yet.'));
                   }
                   if (filtered.isEmpty) return EmptyState(message: context.tr('Alaab ku habboon filter-kan lama helin.', 'No products match this filter.'));
                   return RefreshIndicator(
                     onRefresh: () async => _reload(),
                     child: ListView.builder(
-                      padding: const EdgeInsets.all(12),
+                      // Bottom room so the Add product button never covers the last product.
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
                       itemCount: filtered.length,
                       itemBuilder: (context, index) {
                         final p = filtered[index];
@@ -177,14 +197,16 @@ class _FilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = color ?? Theme.of(context).colorScheme.primary;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(color: selected ? c.withValues(alpha: 0.15) : Colors.grey.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(20), border: Border.all(color: selected ? c : Colors.grey.shade300)),
-        child: Text(label, style: TextStyle(fontSize: 12, fontWeight: selected ? FontWeight.bold : FontWeight.normal, color: selected ? c : Colors.black54)),
-      ),
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onTap(),
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      showCheckmark: selected,
+      selectedColor: c.withValues(alpha: 0.15),
+      backgroundColor: Colors.white,
+      side: BorderSide(color: selected ? c : Colors.grey.shade400),
+      labelStyle: TextStyle(fontSize: 14, fontWeight: selected ? FontWeight.bold : FontWeight.w500, color: Colors.black87),
     );
   }
 }
