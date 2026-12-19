@@ -12,6 +12,7 @@ import '../../products/data/product_repository.dart';
 import '../../products/models/product.dart';
 import '../data/sales_repository.dart';
 import '../data/checkout_attempt_store.dart';
+import '../data/parked_cart_store.dart';
 import 'receipt_screen.dart';
 
 class CartLine {
@@ -35,6 +36,7 @@ class _PosScreenState extends State<PosScreen> {
   final _customerRepo = CustomerRepository();
   final _salesRepo = SalesRepository();
   final _checkoutStore = CheckoutAttemptStore();
+  final _parkedCartStore = ParkedCartStore();
   final List<CartLine> _cart = [];
   List<Product> _products = [];
   List<Customer> _customers = [];
@@ -60,7 +62,12 @@ class _PosScreenState extends State<PosScreen> {
     }
     final q = _searchCtrl.text.trim().toLowerCase();
     if (q.isNotEmpty) {
-      list = list.where((p) => p.name.toLowerCase().contains(q)).toList();
+      list = list
+          .where((p) =>
+              p.name.toLowerCase().contains(q) ||
+              (p.sku?.toLowerCase().contains(q) ?? false) ||
+              (p.barcode?.toLowerCase().contains(q) ?? false))
+          .toList();
     }
     return list;
   }
@@ -433,6 +440,97 @@ class _PosScreenState extends State<PosScreen> {
     });
   }
 
+  Future<void> _parkCart() async {
+    if (_cart.isEmpty) return;
+    final labelCtrl = TextEditingController(
+      text: _customers
+              .where((c) => c.id == _customerId)
+              .map((c) => c.name)
+              .firstOrNull ??
+          '',
+    );
+    final label = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.tr('Kaydi Cart-ka', 'Park cart')),
+        content: TextField(
+          controller: labelCtrl,
+          autofocus: true,
+          decoration: InputDecoration(
+              labelText: context.tr('Magac / macmiil', 'Label / customer')),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(context.tr('Jooji', 'Cancel'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, labelCtrl.text),
+              child: Text(context.tr('Kaydi', 'Park'))),
+        ],
+      ),
+    );
+    labelCtrl.dispose();
+    if (!mounted || label == null) return;
+    await _parkedCartStore.save(
+      label: label,
+      items: _cart
+          .map((line) =>
+              {'product_id': line.product.id, 'quantity': line.quantity})
+          .toList(),
+      customerId: _customerId,
+      discount: centsAsDecimal(_discountCents),
+    );
+    _clearCart();
+  }
+
+  Future<void> _resumeParkedCart() async {
+    final carts = await _parkedCartStore.list();
+    if (!mounted) return;
+    if (carts.isEmpty) {
+      _showError(context.tr(
+          'Ma jiro cart la kaydiyay.', 'There are no parked carts.'));
+      return;
+    }
+    final selected = await showDialog<ParkedCart>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(context.tr('Cart-yada la kaydiyay', 'Parked carts')),
+        children: [
+          for (final cart in carts)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, cart),
+              child: ListTile(
+                  title: Text(cart.label),
+                  subtitle: Text(cart.createdAt.replaceFirst('T', ' ')),
+                  trailing: Text('${cart.items.length}')),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || selected == null) return;
+    final byId = {for (final product in _products) product.id: product};
+    final restored = <CartLine>[];
+    for (final item in selected.items) {
+      final product = byId[item['product_id'] as String?];
+      final quantity = (item['quantity'] as num?)?.toDouble();
+      if (product == null || quantity == null || quantity <= 0) {
+        _showError(context.tr('Alaab ka mid ah cart-ka lama helin.',
+            'A product in this parked cart is no longer available.'));
+        return;
+      }
+      restored.add(CartLine(product, quantity));
+    }
+    setState(() {
+      _cart
+        ..clear()
+        ..addAll(restored);
+      _customerId = selected.customerId;
+      _discountCtrl.text = selected.discount;
+      _operationKey = null;
+    });
+    await _parkedCartStore.remove(selected.id);
+  }
+
   void _showError(String message) {
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
@@ -455,6 +553,14 @@ class _PosScreenState extends State<PosScreen> {
         appBar: AppBar(
           title: const Text('POS'),
           actions: [
+            IconButton(
+                onPressed: _cart.isEmpty ? null : _parkCart,
+                icon: const Icon(Icons.pause_circle_outline),
+                tooltip: context.tr('Kaydi cart-ka', 'Park cart')),
+            IconButton(
+                onPressed: _resumeParkedCart,
+                icon: const Icon(Icons.playlist_play),
+                tooltip: context.tr('Soo celi cart', 'Resume parked cart')),
             IconButton(
                 onPressed: _load,
                 icon: const Icon(Icons.refresh),

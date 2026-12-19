@@ -2,6 +2,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import {
   checkResetAuthorization,
   extractBearerToken,
+  hasMfaAssurance,
   parseResetPayload,
   type ProfileRow,
 } from "./validation.ts";
@@ -59,6 +60,17 @@ Deno.serve(async (req: Request) => {
         error: "Authorization bearer token is required.",
       },
       401,
+    );
+  }
+
+  if (!hasMfaAssurance(callerJwt)) {
+    return jsonResponse(
+      {
+        ok: false,
+        code: "mfa_required",
+        error: "Administrator password resets require an MFA-authenticated session.",
+      },
+      403,
     );
   }
 

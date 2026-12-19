@@ -6,6 +6,8 @@ class Product {
     this.categoryName,
     required this.name,
     required this.unit,
+    this.sku,
+    this.barcode,
     required this.buyingPrice,
     required this.sellingPrice,
     required this.minimumSellingPrice,
@@ -21,6 +23,8 @@ class Product {
   final String? categoryName;
   final String name;
   final String unit;
+  final String? sku;
+  final String? barcode;
   final double buyingPrice;
   final double sellingPrice;
   final double minimumSellingPrice;
@@ -41,6 +45,8 @@ class Product {
       categoryName: cat?['name'] as String?,
       name: map['name'] as String,
       unit: map['unit'] as String,
+      sku: map['sku'] as String?,
+      barcode: map['barcode'] as String?,
       buyingPrice: (map['buying_price'] as num).toDouble(),
       sellingPrice: (map['selling_price'] as num).toDouble(),
       minimumSellingPrice: (map['minimum_selling_price'] as num).toDouble(),

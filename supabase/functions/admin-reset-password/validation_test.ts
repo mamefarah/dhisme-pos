@@ -1,6 +1,7 @@
 import {
   checkResetAuthorization,
   extractBearerToken,
+  hasMfaAssurance,
   parseResetPayload,
   type ProfileRow,
   validatePasswordPolicy,
@@ -129,4 +130,18 @@ Deno.test("extractBearerToken parses Bearer headers", () => {
   assertEquals(extractBearerToken("Basic xyz"), null);
   assertEquals(extractBearerToken("Bearer   "), null);
   assertEquals(extractBearerToken(null), null);
+});
+
+Deno.test("hasMfaAssurance requires a signed-session aal2 claim", () => {
+  const payload = btoa(JSON.stringify({ aal: "aal2" }))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  assertEquals(hasMfaAssurance(`header.${payload}.signature`), true);
+  const aal1 = btoa(JSON.stringify({ aal: "aal1" }))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  assertEquals(hasMfaAssurance(`header.${aal1}.signature`), false);
+  assertEquals(hasMfaAssurance("not-a-jwt"), false);
 });
