@@ -13,18 +13,19 @@ import '../data/sales_repository.dart';
 import 'return_sale_screen.dart';
 
 class ReceiptScreen extends StatefulWidget {
-  const ReceiptScreen({super.key, required this.saleId, required this.profile, this.initialData});
+  const ReceiptScreen({super.key, required this.saleId, required this.profile, this.initialData, this.repository});
 
   final String saleId;
   final AppProfile profile;
   final Map<String, dynamic>? initialData;
+  final SalesRepository? repository;
 
   @override
   State<ReceiptScreen> createState() => _ReceiptScreenState();
 }
 
 class _ReceiptScreenState extends State<ReceiptScreen> {
-  final _repo = SalesRepository();
+  late final _repo = widget.repository ?? SalesRepository();
 
   Map<String, dynamic>? _sale;
   String _storeName = 'Dukaan Dhisme POS';

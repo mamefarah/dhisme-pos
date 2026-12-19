@@ -24,17 +24,26 @@ class CartLine {
 }
 
 class PosScreen extends StatefulWidget {
-  const PosScreen({super.key, required this.profile});
+  const PosScreen({
+    super.key,
+    required this.profile,
+    this.productRepository,
+    this.customerRepository,
+    this.salesRepository,
+  });
   final AppProfile profile;
+  final ProductRepository? productRepository;
+  final CustomerRepository? customerRepository;
+  final SalesRepository? salesRepository;
 
   @override
   State<PosScreen> createState() => _PosScreenState();
 }
 
 class _PosScreenState extends State<PosScreen> {
-  final _productRepo = ProductRepository();
-  final _customerRepo = CustomerRepository();
-  final _salesRepo = SalesRepository();
+  late final _productRepo = widget.productRepository ?? ProductRepository();
+  late final _customerRepo = widget.customerRepository ?? CustomerRepository();
+  late final _salesRepo = widget.salesRepository ?? SalesRepository();
   final _checkoutStore = CheckoutAttemptStore();
   final _parkedCartStore = ParkedCartStore();
   final List<CartLine> _cart = [];

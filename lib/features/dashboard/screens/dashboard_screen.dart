@@ -12,16 +12,24 @@ import '../../sales/screens/sales_history_screen.dart';
 import '../data/dashboard_repository.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key, required this.profile});
+  const DashboardScreen({
+    super.key,
+    required this.profile,
+    this.repository,
+    this.notificationsRepository,
+  });
   final AppProfile profile;
+  final DashboardRepository? repository;
+  final NotificationsRepository? notificationsRepository;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  final _repo = DashboardRepository();
-  final _notifRepo = NotificationsRepository();
+  late final _repo = widget.repository ?? DashboardRepository();
+  late final _notifRepo =
+      widget.notificationsRepository ?? NotificationsRepository();
   late Future<Map<String, dynamic>> _future;
   int _unreadCount = 0;
 
