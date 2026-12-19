@@ -3,6 +3,7 @@ import 'core/i18n/app_language.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/screens/auth_gate.dart';
 import 'features/auth/screens/config_missing_screen.dart';
+import 'features/auth/screens/startup_screen.dart';
 
 class DhismePosApp extends StatefulWidget {
   const DhismePosApp({super.key, required this.isConfigured});
@@ -14,10 +15,12 @@ class DhismePosApp extends StatefulWidget {
 }
 
 class _DhismePosAppState extends State<DhismePosApp> {
+  late final Future<void> _loadLanguage;
+
   @override
   void initState() {
     super.initState();
-    AppLanguage.instance.load();
+    _loadLanguage = AppLanguage.instance.load();
   }
 
   @override
@@ -28,7 +31,15 @@ class _DhismePosAppState extends State<DhismePosApp> {
         title: 'Dukaan Dhisme POS',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
-        home: widget.isConfigured ? const AuthGate() : const ConfigMissingScreen(),
+        home: widget.isConfigured
+            ? FutureBuilder<void>(
+                future: _loadLanguage,
+                builder: (context, snapshot) =>
+                    snapshot.connectionState == ConnectionState.done
+                    ? const AuthGate()
+                    : const StartupScreen(),
+              )
+            : const ConfigMissingScreen(),
       ),
     );
   }

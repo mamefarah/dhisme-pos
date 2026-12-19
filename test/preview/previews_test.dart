@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dhisme_pos/core/i18n/app_language.dart';
 import 'package:dhisme_pos/core/theme/app_theme.dart';
+import 'package:dhisme_pos/features/auth/screens/startup_screen.dart';
 import 'package:dhisme_pos/features/dashboard/screens/dashboard_screen.dart';
 import 'package:dhisme_pos/features/sales/screens/pos_screen.dart';
 import 'package:flutter/material.dart';
@@ -38,12 +40,31 @@ Future<String> _servePhotos() async {
   return 'http://127.0.0.1:${_photos.port}';
 }
 
-Future<void> _settleImages(WidgetTester tester) async {
-  for (var i = 0; i < 3; i++) {
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 500)));
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-  await tester.pumpAndSettle();
+Future<void> _cachePhotos(WidgetTester tester, String base) async {
+  // Load and decode before mounting the POS. Waiting for its animated loading
+  // indicators to settle in fake time can prevent the HTTP requests finishing.
+  await tester.runAsync(() async {
+    for (final product in buildDemoProducts(photoBase: base)) {
+      final url = product.imageUrl;
+      if (url == null) continue;
+      final image = ResizeImage(NetworkImage(url), width: 480);
+      final stream = image.resolve(ImageConfiguration.empty);
+      final ready = Completer<void>();
+      final listener = ImageStreamListener(
+        (info, _) {
+          info.dispose();
+          if (!ready.isCompleted) ready.complete();
+        },
+        onError: (error, stackTrace) => ready.completeError(error, stackTrace),
+      );
+      stream.addListener(listener);
+      try {
+        await ready.future.timeout(const Duration(seconds: 10));
+      } finally {
+        stream.removeListener(listener);
+      }
+    }
+  });
 }
 
 Finder _field(String label) => find.byWidgetPredicate(
@@ -113,8 +134,8 @@ void main() {
   testWidgets('after: pos products and cart', (tester) async {
     final key = GlobalKey();
     final sales = FakeSalesRepository(sale: demoSale(), store: demoStore);
+    await _cachePhotos(tester, photoBase);
     await pumpPhone(tester, _app(await _pos(sales, photoBase)), boundaryKey: key);
-    await _settleImages(tester);
     await savePng(tester, key, '$_out/02_pos_products.png');
     await _fillCart(tester);
     await savePng(tester, key, '$_out/03_pos_cart.png');
@@ -126,8 +147,8 @@ void main() {
       final so = lang == 'so';
       final key = GlobalKey();
       final sales = FakeSalesRepository(sale: demoSale(), store: demoStore);
+      await _cachePhotos(tester, photoBase);
       await pumpPhone(tester, _app(await _pos(sales, photoBase)), boundaryKey: key);
-      await _settleImages(tester);
       await _fillCart(tester);
       await tester.tap(find.text(so ? 'Sii wad bixinta' : 'Continue to payment'));
       await tester.pumpAndSettle();
@@ -153,4 +174,19 @@ void main() {
       expect(sales.cashSaleCalls, hasLength(1));
     }, skip: skip != null);
   }
+
+  testWidgets('after: branded startup', (tester) async {
+    final key = GlobalKey();
+    configurePhone(tester);
+    await tester.pumpWidget(
+      PhoneFrame(boundaryKey: key, child: _app(const StartupScreen())),
+    );
+    final context = tester.element(find.byType(StartupScreen));
+    await tester.runAsync(() async {
+      await precacheImage(const AssetImage('assets/icon/splash_logo.png'), context);
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await savePng(tester, key, '$_out/08_startup.png');
+  }, skip: skip != null);
 }

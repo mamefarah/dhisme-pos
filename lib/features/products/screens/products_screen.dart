@@ -133,7 +133,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   const SizedBox(width: 8),
                   _FilterChip(label: context.tr('Kayd leh', 'In Stock'), selected: _filter == StockFilter.inStock, color: Colors.green, onTap: () => setState(() => _filter = StockFilter.inStock)),
                   const SizedBox(width: 8),
-                  _FilterChip(label: context.tr('Kayd yar ama dhammaaday', 'Low or out'), selected: _filter == StockFilter.lowStock, color: Colors.orange, onTap: () => setState(() => _filter = StockFilter.lowStock)),
+                  _FilterChip(label: context.tr('Kayd hoose', 'Low or out'), selected: _filter == StockFilter.lowStock, color: Colors.orange, onTap: () => setState(() => _filter = StockFilter.lowStock)),
                   const SizedBox(width: 8),
                   _FilterChip(label: context.tr('Kayd ma leh', 'Out of Stock'), selected: _filter == StockFilter.outOfStock, color: Colors.red, onTap: () => setState(() => _filter = StockFilter.outOfStock)),
                 ],

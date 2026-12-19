@@ -7,6 +7,8 @@ import 'package:dhisme_pos/features/products/models/product.dart';
 import 'package:dhisme_pos/features/products/screens/products_screen.dart';
 import 'package:dhisme_pos/features/reports/data/reports_repository.dart';
 import 'package:dhisme_pos/features/reports/screens/reports_screen.dart';
+import 'package:dhisme_pos/features/sales/screens/pos_screen.dart';
+import 'package:dhisme_pos/features/sales/screens/sales_history_screen.dart';
 import 'package:dhisme_pos/features/suppliers/screens/suppliers_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -181,6 +183,22 @@ void main() {
   });
 
   group('owner navigation at 360dp', () {
+    testWidgets('owner can open checkout from the Sales tab', (tester) async {
+      configurePhone(tester);
+      await tester.pumpWidget(
+        _app(OwnerHomeScreen(profile: demoOwner, approvalRepository: _FakeApprovals(0))),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sales'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SalesHistoryScreen), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FloatingActionButton, 'New sale'));
+      await tester.pumpAndSettle();
+      final checkout = tester.widget<PosScreen>(find.byType(PosScreen));
+      expect(checkout.profile.id, demoOwner.id);
+    });
+
     for (final lang in ['en', 'so']) {
       testWidgets('five tabs whose labels fit, with an approvals badge ($lang)', (tester) async {
         await AppLanguage.instance.setLanguage(lang);

@@ -8,6 +8,7 @@ import '../../super_admin/screens/super_admin_home_screen.dart';
 import '../data/auth_repository.dart';
 import '../models/app_profile.dart';
 import 'login_screen.dart';
+import 'startup_screen.dart';
 
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
@@ -171,19 +172,11 @@ class _AuthGateState extends State<AuthGate> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return Scaffold(
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(),
-              if (_registering) ...[
-                const SizedBox(height: 16),
-                const Text('Setting up your store…', style: TextStyle(color: Colors.black54)),
-              ],
-            ],
-          ),
-        ),
+      if (_profile == null) {
+        return StartupScreen(registering: _registering);
+      }
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
       );
     }
 
