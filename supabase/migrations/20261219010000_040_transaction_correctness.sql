@@ -152,18 +152,19 @@ begin
     return new;
   end if;
 
-  v_user_id := coalesce(
-    case when tg_table_name = 'cash_ledger' then new.user_id end,
-    case when tg_table_name = 'stock_movements' then new.created_by end,
-    case when tg_table_name = 'sales' then new.seller_id end,
-    auth.uid()
-  );
-  v_at := coalesce(
-    case when tg_table_name = 'cash_ledger' then new.occurred_at end,
-    case when tg_table_name = 'sales' then new.created_at end,
-    case when tg_table_name = 'stock_movements' then new.created_at end,
-    now()
-  );
+  if tg_table_name = 'cash_ledger' then
+    v_user_id := new.user_id;
+    v_at := new.occurred_at;
+  elsif tg_table_name = 'stock_movements' then
+    v_user_id := new.created_by;
+    v_at := new.created_at;
+  elsif tg_table_name = 'sales' then
+    v_user_id := new.seller_id;
+    v_at := new.created_at;
+  else
+    v_user_id := auth.uid();
+    v_at := now();
+  end if;
   if v_user_id is not null then
     perform private.assert_business_date_open(new.store_id, v_user_id, v_at);
   end if;

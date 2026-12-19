@@ -35,7 +35,7 @@ select throws_ok(
     null,
     '[{"product_id":"40002222-2222-4222-8222-222222222222","quantity":1}]'::jsonb,
     '[{"payment_method":"cash","amount":99.99}]'::jsonb,
-    0, null, 'm40-one-cent-mismatch'$$,
+    0, null, 'm40-one-cent-mismatch')$$,
   'P0001', null,
   'one-cent payment mismatch is rejected'
 );
@@ -47,7 +47,7 @@ select lives_ok(
     null,
     '[{"product_id":"40002222-2222-4222-8222-222222222222","quantity":1}]'::jsonb,
     '[{"payment_method":"cash","amount":90.00}]'::jsonb,
-    10.00, null, 'm40-discount-sale'$$,
+    10.00, null, 'm40-discount-sale')$$,
   'discounted sale commits with exact cents'
 );
 
@@ -58,7 +58,7 @@ select lives_ok(
       'sale_item_id', (select si.id from public.sale_items si join public.sales s on s.id=si.sale_id order by s.created_at desc limit 1),
       'quantity', 1
     )),
-    'cash', 'M40 discounted full return', 'm40-discount-return'$$,
+    'cash', 'M40 discounted full return', 'm40-discount-return')$$,
   'discounted full return commits atomically'
 );
 
@@ -80,20 +80,20 @@ select lives_ok(
   $$select public.request_credit_sale_v2(
     '40004444-4444-4444-8444-444444444444',
     '[{"product_id":"40003333-3333-4333-8333-333333333333","quantity":1}]'::jsonb,
-    'M40 credit test', 0, null, 'm40-credit-request'$$,
+    'M40 credit test', 0, null, 'm40-credit-request')$$,
   'credit sale request commits'
 );
 
 select lives_ok(
   $$select public.decide_approval_request(
     (select id from public.approval_requests where reference_id = (select id from public.sales where invoice_no is not null order by created_at desc limit 1)),
-    'approved', 'M40 test approval'$$,
+    'approved', 'M40 test approval')$$,
   'credit sale approval commits'
 );
 
 select lives_ok(
   $$select public.record_customer_payment_v2(
-    '40004444-4444-4444-8444-444444444444', 400.00, 'cash', null, 'M40 collected', 'm40-credit-payment'$$,
+    '40004444-4444-4444-8444-444444444444', 400.00, 'cash', null, 'M40 collected', 'm40-credit-payment')$$,
   'ETB 400 credit payment commits'
 );
 
@@ -110,7 +110,7 @@ select lives_ok(
       'sale_item_id', (select si.id from public.sale_items si join public.sales s on s.id=si.sale_id where s.sale_type='credit' order by s.created_at desc limit 1),
       'quantity', 1
     )),
-    'cash', 'M40 full credit return', 'm40-credit-return'$$,
+    'cash', 'M40 full credit return', 'm40-credit-return')$$,
   'full partially-paid credit return commits'
 );
 
