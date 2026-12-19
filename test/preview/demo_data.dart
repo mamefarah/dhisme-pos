@@ -13,7 +13,7 @@ const demoSeller = AppProfile(
     role: 'seller');
 
 Product _p(String id, String name, String unit, double price, double stock,
-        {double min = 10, String cat = 'cat-building', String? sku}) =>
+        {double min = 10, String cat = 'cat-building', String? sku, String? photo}) =>
     Product(
       id: id,
       storeId: demoStoreId,
@@ -27,25 +27,31 @@ Product _p(String id, String name, String unit, double price, double stock,
       currentStock: stock,
       minimumStock: min,
       isActive: true,
+      imageUrl: photo,
     );
 
-final demoProducts = <Product>[
-  _p('p-block', 'Hollow Block 15 cm', 'pcs', 62.50, 640, min: 100, sku: 'BLK-15'),
-  _p('p-hinge', 'Door Hinge 4 in', 'pair', 95.50, 200, cat: 'cat-hardware'),
-  _p('p-roof-long',
-      'Galvanized Corrugated Roofing Sheet, Gauge 28, 3.0 m, Heavy Duty',
-      'sheet', 910, 25,
-      cat: 'cat-roofing'),
-  _p('p-cement', 'Portland Cement 42.5 (50 kg)', 'bag', 1850, 120,
-      min: 30, sku: 'CEM-425'),
-  _p('p-paint', 'Premium Paint 20 L', 'bucket', 4200, 18,
-      cat: 'cat-paint', min: 6),
-  _p('p-pvc', 'PVC Pipe 4 in', 'pcs', 530, 0, cat: 'cat-plumbing'),
-  _p('p-rebar', 'Steel Rebar 12 mm', 'bar', 1290, 80, min: 20),
-  _p('p-roof', 'Roofing Sheet 3 m', 'sheet', 840, 4,
-      cat: 'cat-roofing', min: 10),
-  _p('p-wire', 'Binding Wire', 'kg', 135, 45, cat: 'cat-hardware'),
-];
+List<Product> buildDemoProducts({String? photoBase}) {
+  String? ph(String f) => photoBase == null ? null : '$photoBase/$f.png';
+  return <Product>[
+    _p('p-block', 'Hollow Block 15 cm', 'pcs', 62.50, 640, min: 100, sku: 'BLK-15', photo: ph('block')),
+    _p('p-hinge', 'Door Hinge 4 in', 'pair', 95.50, 200, cat: 'cat-hardware'),
+    _p('p-roof-long',
+        'Galvanized Corrugated Roofing Sheet, Gauge 28, 3.0 m, Heavy Duty',
+        'sheet', 910, 25,
+        cat: 'cat-roofing'),
+    _p('p-cement', 'Portland Cement 42.5 (50 kg)', 'bag', 1850, 120,
+        min: 30, sku: 'CEM-425', photo: ph('cement')),
+    _p('p-paint', 'Premium Paint 20 L', 'bucket', 4200, 18,
+        cat: 'cat-paint', min: 6, photo: ph('paint')),
+    _p('p-pvc', 'PVC Pipe 4 in', 'pcs', 530, 0, cat: 'cat-plumbing', photo: ph('pvc')),
+    _p('p-rebar', 'Steel Rebar 12 mm', 'bar', 1290, 80, min: 20, photo: ph('rebar')),
+    _p('p-roof', 'Roofing Sheet 3 m', 'sheet', 840, 4,
+        cat: 'cat-roofing', min: 10, photo: ph('roofing')),
+    _p('p-wire', 'Binding Wire', 'kg', 135, 45, cat: 'cat-hardware'),
+  ];
+}
+
+final demoProducts = buildDemoProducts();
 
 const demoCategories = <Map<String, dynamic>>[
   {'id': 'cat-building', 'name': 'Building'},

@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -35,18 +34,18 @@ Future<void> loadAndroidFonts() async {
   await icons.load();
 }
 
-ThemeData withAndroid(ThemeData base) =>
-    base.copyWith(platform: TargetPlatform.android);
+ThemeData withAndroid(ThemeData base) => base.copyWith(
+    platform: TargetPlatform.android,
+    textTheme: base.textTheme.apply(fontFamily: 'Roboto'),
+    primaryTextTheme: base.primaryTextTheme.apply(fontFamily: 'Roboto'));
 
-void configurePhone(WidgetTester tester, {bool keyboard = false}) {
+void configurePhone(WidgetTester tester) {
   tester.view.devicePixelRatio = phoneRatio;
   tester.view.physicalSize = const Size(phoneWidth * phoneRatio, phoneHeight * phoneRatio);
   tester.view.padding = const FakeViewPadding(
       top: statusBarHeight * phoneRatio, bottom: gestureBarHeight * phoneRatio);
   tester.view.viewPadding = tester.view.padding;
-  tester.view.viewInsets = keyboard
-      ? const FakeViewPadding(bottom: keypadHeight * phoneRatio)
-      : FakeViewPadding.zero;
+  tester.view.viewInsets = FakeViewPadding.zero;
   addTearDown(() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
@@ -56,29 +55,41 @@ void configurePhone(WidgetTester tester, {bool keyboard = false}) {
   });
 }
 
+Future<void> setKeyboard(WidgetTester tester, {required bool open}) async {
+  tester.view.viewInsets = open
+      ? const FakeViewPadding(bottom: keypadHeight * phoneRatio)
+      : FakeViewPadding.zero;
+  await tester.pumpAndSettle();
+}
+
 class PhoneFrame extends StatelessWidget {
-  const PhoneFrame({super.key, required this.boundaryKey, required this.child, this.keyboard = false});
+  const PhoneFrame({super.key, required this.boundaryKey, required this.child});
   final GlobalKey boundaryKey;
   final Widget child;
-  final bool keyboard;
 
   @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: TextDirection.ltr,
-      child: RepaintBoundary(
-        key: boundaryKey,
-        child: Stack(textDirection: TextDirection.ltr, children: [
-          Positioned.fill(child: child),
-          const Positioned(top: 0, left: 0, right: 0, height: statusBarHeight, child: _StatusBar()),
-          if (keyboard)
-            const Positioned(bottom: 0, left: 0, right: 0, height: keypadHeight, child: _MockKeypad())
-          else
-            Positioned(
-              bottom: 5, left: 0, right: 0,
-              child: Center(child: Container(width: 110, height: 4, decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(2)))),
-            ),
-        ]),
+      child: MediaQuery.fromView(
+        view: View.of(context),
+        child: Builder(builder: (context) {
+          final keyboard = MediaQuery.of(context).viewInsets.bottom > 0;
+          return RepaintBoundary(
+            key: boundaryKey,
+            child: Stack(textDirection: TextDirection.ltr, children: [
+              Positioned.fill(child: child),
+              const Positioned(top: 0, left: 0, right: 0, height: statusBarHeight, child: _StatusBar()),
+              if (keyboard)
+                const Positioned(bottom: 0, left: 0, right: 0, height: keypadHeight, child: _MockKeypad())
+              else
+                Positioned(
+                  bottom: 5, left: 0, right: 0,
+                  child: Center(child: Container(width: 110, height: 4, decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(2)))),
+                ),
+            ]),
+          );
+        }),
       ),
     );
   }
@@ -133,10 +144,9 @@ Future<void> pumpPhone(
   WidgetTester tester,
   Widget app, {
   required GlobalKey boundaryKey,
-  bool keyboard = false,
 }) async {
-  configurePhone(tester, keyboard: keyboard);
-  await tester.pumpWidget(PhoneFrame(boundaryKey: boundaryKey, keyboard: keyboard, child: app));
+  configurePhone(tester);
+  await tester.pumpWidget(PhoneFrame(boundaryKey: boundaryKey, child: app));
   await tester.pumpAndSettle();
 }
 
@@ -148,4 +158,24 @@ Future<void> savePng(WidgetTester tester, GlobalKey key, String path) async {
     final file = File(path)..createSync(recursive: true);
     file.writeAsBytesSync(bytes!.buffer.asUint8List());
   });
+}
+
+/// Collects layout-overflow reports instead of failing the test, so a "before"
+/// screenshot can show exactly what a user would see and the amount lost.
+class OverflowLog {
+  final List<String> pixels = [];
+
+  void install() {
+    final previous = FlutterError.onError;
+    FlutterError.onError = (details) {
+      final text = details.exceptionAsString();
+      final match = RegExp(r'overflowed by ([\d.]+) pixels').firstMatch(text);
+      if (match != null) {
+        pixels.add(match.group(1)!);
+      } else {
+        previous?.call(details);
+      }
+    };
+    addTearDown(() => FlutterError.onError = previous);
+  }
 }

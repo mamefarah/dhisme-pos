@@ -3,6 +3,28 @@ import 'package:intl/intl.dart';
 final _money = NumberFormat.currency(symbol: 'ETB ', decimalDigits: 2);
 String money(num value) => _money.format(value);
 
+final _wholeUnits = NumberFormat('#,##0');
+
+/// Grouped amount without a currency symbol (e.g. `11,500.00`), built from
+/// integer cents so no floating-point rounding can alter the digits shown.
+String moneyPlainCents(int cents) {
+  final sign = cents < 0 ? '-' : '';
+  final absolute = cents.abs();
+  return '$sign${_wholeUnits.format(absolute ~/ 100)}.${(absolute % 100).toString().padLeft(2, '0')}';
+}
+
+/// Display-only conversion: values from reporting RPCs can carry more than two
+/// decimals (weighted-average costs), which [centsFromValue] rejects by design.
+int displayCents(num value) {
+  try {
+    return centsFromValue(value);
+  } on FormatException {
+    return (value * 100).round();
+  }
+}
+
+String moneyPlain(num value) => moneyPlainCents(displayCents(value));
+
 /// Converts a user/database money value to integer cents without doing any
 /// arithmetic in binary floating point. Database writes should use
 /// [centsAsDecimal] so PostgreSQL receives the exact decimal representation.
