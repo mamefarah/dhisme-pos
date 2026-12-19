@@ -86,7 +86,7 @@ select lives_ok(
 
 select lives_ok(
   $$select public.decide_approval_request(
-    (select id from public.approval_requests where reference_id = (select id from public.sales where invoice_no is not null order by created_at desc limit 1)),
+    (select id from public.approval_requests where reference_id = (select id from public.sales where notes = 'M40 credit test' limit 1)),
     'approved', 'M40 test approval')$$,
   'credit sale approval commits'
 );
