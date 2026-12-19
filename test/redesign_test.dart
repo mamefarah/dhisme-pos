@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:dhisme_pos/core/i18n/app_language.dart';
 import 'package:dhisme_pos/core/theme/app_theme.dart';
+import 'package:dhisme_pos/core/utils/errors.dart';
 import 'package:dhisme_pos/core/utils/money.dart';
 import 'package:dhisme_pos/core/widgets/etb_total_bar.dart';
 import 'package:dhisme_pos/core/widgets/product_photo.dart';
@@ -10,6 +12,7 @@ import 'package:dhisme_pos/features/sales/screens/receipt_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import 'preview/demo_data.dart';
 import 'preview/fakes.dart';
@@ -25,6 +28,9 @@ double contrast(Color a, Color b) {
   final x = _lum(a), y = _lum(b);
   return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
 }
+
+Finder _paymentList() =>
+    find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first;
 
 Widget _app(Widget home) => MaterialApp(theme: withAndroid(AppTheme.light()), home: home);
 
@@ -132,7 +138,7 @@ void main() {
       await _addCementTwiceAndOpenPayment(tester);
       await tester.tap(find.textContaining('Complete'));
       await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('Complete'));
+      await tester.tap(find.textContaining('Retry ·'));
       await tester.pumpAndSettle();
       expect(sales.cashSaleCalls, hasLength(2));
       expect(sales.cashSaleCalls[0]['idempotency_key'], isNotNull);
@@ -144,6 +150,189 @@ void main() {
       expect(sales.creditRequestCalls, isEmpty);
     });
 
+    Future<void> splitAndComplete(WidgetTester tester, {required String cash, required String mobile}) async {
+      await tester.tap(find.text('Mixed payment'));
+      await tester.pumpAndSettle();
+      for (final entry in {'Cash': cash, 'Mobile': mobile}.entries) {
+        final field = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == entry.key);
+        await tester.scrollUntilVisible(field, 80, scrollable: _paymentList());
+        await tester.enterText(field, entry.value);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.textContaining('Complete'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<TextField> splitField(WidgetTester tester, String label) async {
+      final field = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == label);
+      await tester.drag(_paymentList(), const Offset(0, 3000));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(field, 80, scrollable: _paymentList());
+      return tester.widget<TextField>(field);
+    }
+
+    testWidgets('after a timeout the amounts are locked and the retry resends the identical sale', (tester) async {
+      configurePhone(tester);
+      final sales = FakeSalesRepository(sale: demoSale(), store: demoStore)
+        ..failNextCashSaleWith = Exception('TimeoutException after 0:00:30');
+      await tester.pumpWidget(_app(_pos(sales)));
+      await tester.pumpAndSettle();
+      await _addCementTwiceAndOpenPayment(tester);
+      await splitAndComplete(tester, cash: '1,000', mobile: '2700');
+
+      expect(sales.cashSaleCalls, hasLength(1));
+      await tester.drag(_paymentList(), const Offset(0, 3000));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('may already be saved'), findsWidgets);
+      expect((await splitField(tester, 'Mobile')).enabled, isFalse);
+      expect((await splitField(tester, 'Cash')).enabled, isFalse);
+      await tester.tap(find.text('Cash').first, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Mobile'), findsOneWidget, reason: 'payment mode must not change while locked');
+
+      await tester.tap(find.textContaining('Retry ·'));
+      await tester.pumpAndSettle();
+      expect(sales.cashSaleCalls, hasLength(2));
+      final first = sales.cashSaleCalls[0], second = sales.cashSaleCalls[1];
+      expect(second['idempotency_key'], first['idempotency_key']);
+      expect(second['payments'], first['payments']);
+      expect(second['discount'], first['discount']);
+      expect((first['payments'] as List).map((p) => (p as Map)['amount']), ['1000.00', '2700.00']);
+      expect(find.text('Sale completed'), findsOneWidget);
+      expect(find.text('ETB 6,540.00'), findsOneWidget, reason: 'receipt shows the payments the server recorded');
+    });
+
+    testWidgets('a database rejection does not lock the sale', (tester) async {
+      configurePhone(tester);
+      final sales = FakeSalesRepository(sale: demoSale(), store: demoStore)
+        ..failNextCashSaleWith = const PostgrestException(message: 'Insufficient stock for Portland Cement');
+      await tester.pumpWidget(_app(_pos(sales)));
+      await tester.pumpAndSettle();
+      await _addCementTwiceAndOpenPayment(tester);
+      await tester.tap(find.textContaining('Complete'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Not enough stock'), findsOneWidget);
+      expect(find.textContaining('Complete ·'), findsOneWidget);
+      expect(find.textContaining('may already be saved'), findsNothing);
+    });
+
+    testWidgets('start over asks first, then unlocks with a new operation key', (tester) async {
+      configurePhone(tester);
+      final sales = FakeSalesRepository(sale: demoSale(), store: demoStore)
+        ..failNextCashSaleWith = Exception('SocketException: Connection reset');
+      await tester.pumpWidget(_app(_pos(sales)));
+      await tester.pumpAndSettle();
+      await _addCementTwiceAndOpenPayment(tester);
+      await tester.tap(find.textContaining('Complete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start over'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('could be recorded twice'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Start over'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('may already be saved'), findsNothing);
+      await tester.tap(find.textContaining('Complete ·'));
+      await tester.pumpAndSettle();
+      expect(sales.cashSaleCalls, hasLength(2));
+      expect(sales.cashSaleCalls[1]['idempotency_key'], isNot(sales.cashSaleCalls[0]['idempotency_key']));
+    });
+
+    testWidgets('a double tap on Complete sends one request', (tester) async {
+      configurePhone(tester);
+      final sales = FakeSalesRepository(sale: demoSale(), store: demoStore);
+      await tester.pumpWidget(_app(_pos(sales)));
+      await tester.pumpAndSettle();
+      await _addCementTwiceAndOpenPayment(tester);
+      final complete = find.textContaining('Complete');
+      await tester.tap(complete);
+      await tester.tap(complete);
+      await tester.pumpAndSettle();
+      expect(sales.cashSaleCalls, hasLength(1));
+      expect(find.text('Sale completed'), findsOneWidget);
+    });
+
+    for (final (discount, allowed) in [('74', true), ('75', false)]) {
+      testWidgets('seller discount $discount on 3,700 is ${allowed ? 'allowed' : 'blocked before any network call'}', (tester) async {
+        configurePhone(tester);
+        final sales = FakeSalesRepository(sale: demoSale(), store: demoStore);
+        await tester.pumpWidget(_app(_pos(sales)));
+        await tester.pumpAndSettle();
+        final cement = find.byKey(const ValueKey('product-p-cement'));
+        await tester.tap(cement);
+        await tester.tap(cement);
+        await tester.pump();
+        await tester.tap(find.textContaining('Cart (1)').last);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+            find.byWidgetPredicate((w) => w is TextField && w.decoration?.suffixText == 'ETB'), discount);
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('Continue to payment'));
+        await tester.pumpAndSettle();
+        expect(find.text('Payment'), allowed ? findsOneWidget : findsNothing);
+        expect(find.textContaining('most discount you can give is 2%'), allowed ? findsNothing : findsOneWidget);
+        expect(sales.cashSaleCalls, isEmpty);
+      });
+    }
+
+    testWidgets('a checkout restored after a restart is locked to the same request', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'dhisme.pending_checkout_attempt.v1': jsonEncode({
+          'operation_key': 'sale-restored-0001',
+          'kind': 'cash_sale',
+          'items': [
+            {'product_id': 'p-cement', 'quantity': 2}
+          ],
+          'payments': [
+            {'payment_method': 'cash', 'amount': '3700.00', 'reference_no': null}
+          ],
+          'discount': '0.00',
+          'customer_id': null,
+          'reason': null,
+        }),
+      });
+      configurePhone(tester);
+      final sales = FakeSalesRepository(sale: demoSale(), store: demoStore);
+      await tester.pumpWidget(_app(_pos(sales)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Cart (1)').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Increase'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 bag'), findsOneWidget, reason: 'cart edits are blocked while the outcome is unknown');
+      await tester.tap(find.text('Open payment'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Retry ·'));
+      await tester.pumpAndSettle();
+      expect(sales.cashSaleCalls.single['idempotency_key'], 'sale-restored-0001');
+    });
+  });
+
+  group('money input and errors', () {
+    test('grouped amounts parse, decimal commas do not', () {
+      expect(tryCentsFromText('5,000'), 500000);
+      expect(tryCentsFromText('11,540.50'), 1154050);
+      expect(tryCentsFromText('5000'), 500000);
+      expect(tryCentsFromText('5,5'), isNull);
+      expect(tryCentsFromText('1,00'), isNull);
+      expect(tryCentsFromText('50,00,000'), isNull);
+    });
+
+    test('errors follow the app language', () async {
+      const e = PostgrestException(message: 'Seller discount exceeds the 2% limit');
+      expect(friendlyError(e), contains('above your limit'));
+      await AppLanguage.instance.setLanguage('so');
+      expect(friendlyError(e), contains('xadka'));
+      expect(friendlyError(Exception('timed out')), contains('Xiriirka'));
+    });
+
+    test('only an in-flight or network failure may have been saved', () {
+      expect(mayHaveBeenSaved(Exception('timed out')), isTrue);
+      expect(mayHaveBeenSaved(const PostgrestException(message: 'This operation is already being processed. Wait and refresh.')), isTrue);
+      expect(mayHaveBeenSaved(const PostgrestException(message: 'Insufficient stock')), isFalse);
+    });
+  });
+
+  group('POS checkout validation', () {
     testWidgets('credit needs a customer and a reason before anything is sent', (tester) async {
       configurePhone(tester);
       final sales = FakeSalesRepository(sale: demoSale(), store: demoStore);
@@ -202,6 +391,51 @@ void main() {
         final tile = tester.getSize(find.text(so ? 'Isku dhafan' : 'Mixed payment').first);
         expect(tile.height, greaterThan(0));
       });
+
+      for (final height in [740.0, 640.0]) {
+        testWidgets('every split field and Complete are reachable with the keypad open ($lang, ${height.toInt()}dp)', (tester) async {
+          await AppLanguage.instance.setLanguage(lang);
+          final so = lang == 'so';
+          configurePhone(tester);
+          tester.view.physicalSize = Size(phoneWidth * phoneRatio, height * phoneRatio);
+          final sales = FakeSalesRepository(sale: demoSale(), store: demoStore);
+          await tester.pumpWidget(_app(_pos(sales)));
+          await tester.pumpAndSettle();
+          final cement = find.byKey(const ValueKey('product-p-cement'));
+          await tester.tap(cement);
+          await tester.tap(cement);
+          await tester.pump();
+          await tester.tap(find.textContaining('(1)').last);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(so ? 'Sii wad bixinta' : 'Continue to payment'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(so ? 'Isku dhafan' : 'Mixed payment'));
+          await tester.pumpAndSettle();
+          await setKeyboard(tester, open: true);
+
+          final amounts = so
+              ? {'Caddaan': '1000', 'Bangiga': '700', 'Dhijitaal': '2000'}
+              : {'Cash': '1000', 'Bank': '700', 'Mobile': '2000'};
+          for (final entry in amounts.entries) {
+            final field = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == entry.key);
+            await tester.scrollUntilVisible(field, 80, scrollable: _paymentList());
+            await tester.pumpAndSettle();
+            expect(field.hitTestable(), findsOneWidget, reason: '${entry.key} field is covered');
+            await tester.tap(field);
+            await tester.enterText(field, entry.value);
+            await tester.pumpAndSettle();
+          }
+
+          final complete = find.textContaining(so ? 'Dhammee' : 'Complete').hitTestable();
+          expect(complete, findsOneWidget, reason: 'Complete is covered by the keypad');
+          expect(tester.getRect(complete).bottom, lessThanOrEqualTo(height - keypadHeight));
+          await tester.tap(complete);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(sales.cashSaleCalls, hasLength(1));
+          expect((sales.cashSaleCalls.single['payments'] as List), hasLength(3));
+        });
+      }
     }
   });
 
@@ -230,7 +464,7 @@ void main() {
     });
     testWidgets('total is above the fold', (tester) async {
       await open(tester, 'seller');
-      expect(find.textContaining('11,500.00'), findsWidgets);
+      expect(find.textContaining('11,540.00'), findsWidgets);
       expect(find.text('Sale completed'), findsNothing);
     });
   });

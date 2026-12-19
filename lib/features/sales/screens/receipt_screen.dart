@@ -23,7 +23,6 @@ class ReceiptScreen extends StatefulWidget {
     this.initialData,
     this.repository,
     this.justCompleted = false,
-    this.paymentBreakdown,
   });
 
   final String saleId;
@@ -31,7 +30,6 @@ class ReceiptScreen extends StatefulWidget {
   final Map<String, dynamic>? initialData;
   final SalesRepository? repository;
   final bool justCompleted;
-  final List<Map<String, dynamic>>? paymentBreakdown;
 
   @override
   State<ReceiptScreen> createState() => _ReceiptScreenState();
@@ -235,7 +233,9 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
   pw.Widget _pdfMetaRow(String label, String value) => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 1), child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [pw.SizedBox(width: 48, child: pw.Text(label, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700))), pw.Expanded(child: pw.Text(value, style: const pw.TextStyle(fontSize: 8, color: PdfColors.black)))]));
   pw.Widget _pdfTotalRow(String label, String value) => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 1), child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text(label, style: const pw.TextStyle(fontSize: 9, color: PdfColors.black)), pw.Text(value, style: const pw.TextStyle(fontSize: 9, color: PdfColors.black))]));
 
-  List<Map<String, dynamic>> get _breakdown => widget.paymentBreakdown ?? const [];
+  // Read from the server, not from what this device sent: after a retry the two can differ.
+  List<Map<String, dynamic>> get _breakdown =>
+      ((_sale?['payments'] as List?) ?? const []).whereType<Map>().map(Map<String, dynamic>.from).toList();
 
   String _methodLabel(String? method) {
     switch (method) {

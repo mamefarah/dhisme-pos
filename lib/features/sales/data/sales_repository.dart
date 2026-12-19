@@ -115,7 +115,8 @@ class SalesRepository {
           .from('sales')
           .select(
             '*, profiles!seller_id(full_name), customers!customer_id(name), '
-            'sale_items(id, product_id, product_name, unit, quantity, returned_quantity, unit_price, total_price)',
+            'sale_items(id, product_id, product_name, unit, quantity, returned_quantity, unit_price, total_price), '
+            'payments(payment_method, amount)',
           )
           .eq('id', saleId)
           .maybeSingle();

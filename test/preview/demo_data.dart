@@ -127,12 +127,16 @@ Map<String, dynamic> demoSale({String paymentMethod = 'mixed'}) => {
       'payment_method': paymentMethod,
       'status': 'completed',
       'subtotal': 11770.00,
-      'discount': 270.00,
-      'total_amount': 11500.00,
+      'discount': 230.00,
+      'total_amount': 11540.00,
       'sale_items': [
         {'product_name': 'Portland Cement 42.5 (50 kg)', 'unit': 'bag', 'quantity': 2, 'unit_price': 1850.00, 'total_price': 3700.00},
         {'product_name': 'Steel Rebar 12 mm', 'unit': 'bar', 'quantity': 3, 'unit_price': 1290.00, 'total_price': 3870.00},
         {'product_name': 'Premium Paint 20 L', 'unit': 'bucket', 'quantity': 1, 'unit_price': 4200.00, 'total_price': 4200.00},
+      ],
+      'payments': [
+        {'payment_method': 'cash', 'amount': 5000.00},
+        {'payment_method': 'mobile_money', 'amount': 6540.00},
       ],
     };
 

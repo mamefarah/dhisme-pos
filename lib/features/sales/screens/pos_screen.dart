@@ -68,6 +68,10 @@ class _PosScreenState extends State<PosScreen>
   String? _customerId;
   String? _operationKey;
   bool _loading = false;
+  // True when the last checkout failed in a way that may still have saved it on the server
+  // (timeout, lost connection, or an attempt restored after a restart). Editing is locked so a
+  // retry sends the identical request instead of a different sale under the same key.
+  bool _outcomeUnknown = false;
   bool _dataLoading = true;
   bool _paymentOpen = false;
   late final TabController _tabs = TabController(length: 2, vsync: this);
@@ -147,6 +151,7 @@ class _PosScreenState extends State<PosScreen>
   }
 
   void _addToCart(Product p) {
+    if (_editLocked()) return;
     CartLine? existing;
     for (final c in _cart) {
       if (c.product.id == p.id) {
@@ -170,6 +175,7 @@ class _PosScreenState extends State<PosScreen>
   }
 
   void _increment(int i) {
+    if (_editLocked()) return;
     final c = _cart[i];
     if (c.quantity + 1 > c.product.currentStock) {
       _showError(context.tr(
@@ -185,6 +191,7 @@ class _PosScreenState extends State<PosScreen>
   }
 
   void _decrement(int i) {
+    if (_editLocked()) return;
     final c = _cart[i];
     setState(() {
       _invalidatePendingOperation();
@@ -193,6 +200,7 @@ class _PosScreenState extends State<PosScreen>
   }
 
   void _editQty(int i) {
+    if (_editLocked()) return;
     final c = _cart[i];
     final ctrl = TextEditingController(text: _fmt(c.quantity));
     showDialog<void>(
@@ -259,6 +267,7 @@ class _PosScreenState extends State<PosScreen>
       _bankSplitCtrl.clear();
       _mobileSplitCtrl.clear();
       _operationKey = null;
+      _outcomeUnknown = false;
     });
   }
 
@@ -275,6 +284,12 @@ class _PosScreenState extends State<PosScreen>
       ];
     }
 
+    final splitTexts = [_cashSplitCtrl.text, _bankSplitCtrl.text, _mobileSplitCtrl.text];
+    if (splitTexts.any((t) => t.trim().isNotEmpty && tryCentsFromText(t) == null)) {
+      _showError(context.tr('Qadar bixineed ayaa khaldan. Geli tiro sida 5000 ama 5000.50.',
+          'One payment amount is not a valid number. Enter it like 5000 or 5000.50.'));
+      return null;
+    }
     if (_cashSplitCents < 0 || _bankSplitCents < 0 || _mobileSplitCents < 0) {
       _showError(context.tr('Qaybaha bixintu ma noqon karaan tiro taban.',
           'Payment splits cannot be negative.'));
@@ -312,6 +327,16 @@ class _PosScreenState extends State<PosScreen>
     if (_discountCents >= _subtotalCents && _subtotalCents > 0) {
       _showError(context.tr('Dhimistu waa inay ka yaraataa wadarta cart-ka.',
           'Discount must be lower than the cart total.'));
+      return false;
+    }
+    // Mirrors the caps enforced in create_cash_sale_v2 / request_credit_sale_v2.
+    final capPercent = widget.profile.isSeller ? 2 : (widget.profile.isManager ? 5 : null);
+    if (capPercent != null && _discountCents * 100 > _subtotalCents * capPercent) {
+      final maxCents = _subtotalCents * capPercent ~/ 100;
+      _showError(context.tr(
+        'Dhimista ugu badan ee aad bixin karto waa $capPercent% (${moneyCents(maxCents)}). Milkiilaha weydii haddii dhimis ka badan loo baahdo.',
+        'The most discount you can give is $capPercent% (${moneyCents(maxCents)}). Ask the owner if a bigger discount is needed.',
+      ));
       return false;
     }
     return true;
@@ -357,6 +382,8 @@ class _PosScreenState extends State<PosScreen>
             customerId: _customerId,
             splitTotalCents: _splitTotalCents,
             loading: _loading,
+            locked: _outcomeUnknown,
+            onStartOver: _startOver,
             referenceCtrl: _referenceCtrl,
             reasonCtrl: _reason,
             cashCtrl: _cashSplitCtrl,
@@ -377,6 +404,7 @@ class _PosScreenState extends State<PosScreen>
   }
 
   Future<void> _submit() async {
+    if (_loading) return;
     if (_cart.isEmpty) {
       _showError(context.tr(
         'Cart-ku wuu madhan yahay. Ku dar alaab ka hor intaadan iibka dhamaystirin.',
@@ -412,17 +440,18 @@ class _PosScreenState extends State<PosScreen>
         .map((c) => {'product_id': c.product.id, 'quantity': c.quantity})
         .toList();
     final requestDiscount = centsAsDecimal(_discountCents);
-    await _checkoutStore.save(
-      operationKey: _operationKey!,
-      kind: isCredit ? 'credit_request' : 'cash_sale',
-      items: items,
-      payments: payments ?? const [],
-      discount: requestDiscount,
-      customerId: _customerId,
-      reason: _reason.text.trim().isEmpty ? null : _reason.text.trim(),
-    );
+    // Set before the first await so a second tap cannot start a parallel submit.
     _update(() => _loading = true);
     try {
+      await _checkoutStore.save(
+        operationKey: _operationKey!,
+        kind: isCredit ? 'credit_request' : 'cash_sale',
+        items: items,
+        payments: payments ?? const [],
+        discount: requestDiscount,
+        customerId: _customerId,
+        reason: _reason.text.trim().isEmpty ? null : _reason.text.trim(),
+      );
       if (isCredit) {
         await _salesRepo.requestCreditSale(
           items: items,
@@ -463,12 +492,12 @@ class _PosScreenState extends State<PosScreen>
             profile: widget.profile,
             repository: _salesRepo,
             justCompleted: true,
-            paymentBreakdown: payments,
           ),
         ));
       }
     } catch (e) {
       if (mounted) {
+        _outcomeUnknown = mayHaveBeenSaved(e);
         _showError(friendlyError(
           e,
           fallback: context.tr(
@@ -484,6 +513,52 @@ class _PosScreenState extends State<PosScreen>
 
   String _fmt(double v) =>
       v == v.truncateToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
+
+  bool _editLocked() {
+    if (!_outcomeUnknown) return false;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: Text(context.tr(
+          'Iibkii hore waxaa laga yaabaa in la keydiyay. Fur bixinta oo taabo "Mar kale isku day", ama dooro "Bilow mar kale".',
+          'The last sale may already be saved. Open payment and tap Retry, or choose Start over.',
+        )),
+        // The snackbar covers the Continue button, so it carries the way forward itself.
+        action: SnackBarAction(
+          label: context.tr('Fur bixinta', 'Open payment'),
+          onPressed: _openPayment,
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 6),
+      ));
+    return true;
+  }
+
+  Future<void> _startOver() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(context.tr('Bilow mar kale?', 'Start over?')),
+        content: Text(context.tr(
+          'Iibkii hore waxaa laga yaabaa in la keydiyay. Marka hore ka hubi Taariikhda Iibka. Haddii aad bilowdo, iibka waxaa laga yaabaa in laba jeer la diiwaangeliyo.',
+          'The last sale may already be saved. Check Sales history first. If you start over, the sale could be recorded twice.',
+        )),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(context.tr('Sii wad isku dayga', 'Keep retrying'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(context.tr('Bilow mar kale', 'Start over'))),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    _update(() {
+      _outcomeUnknown = false;
+      _invalidatePendingOperation();
+    });
+  }
 
   void _invalidatePendingOperation() {
     if (_operationKey == null) return;
@@ -508,6 +583,7 @@ class _PosScreenState extends State<PosScreen>
         ..clear()
         ..addAll(restored);
       _operationKey = attempt.operationKey;
+      _outcomeUnknown = true;
       _customerId = attempt.customerId;
       _reason.text = attempt.reason ?? '';
       _discountCtrl.text = attempt.discount;
@@ -533,7 +609,7 @@ class _PosScreenState extends State<PosScreen>
   }
 
   Future<void> _parkCart() async {
-    if (_cart.isEmpty) return;
+    if (_cart.isEmpty || _editLocked()) return;
     final labelCtrl = TextEditingController(
       text: _customers
               .where((c) => c.id == _customerId)
@@ -576,6 +652,7 @@ class _PosScreenState extends State<PosScreen>
   }
 
   Future<void> _resumeParkedCart() async {
+    if (_editLocked()) return;
     final carts = await _parkedCartStore.list();
     if (!mounted) return;
     if (carts.isEmpty) {
@@ -881,7 +958,9 @@ class _PosScreenState extends State<PosScreen>
                           ?.copyWith(fontWeight: FontWeight.w800, color: AppTheme.navy))),
               if (_cart.isNotEmpty)
                 TextButton.icon(
-                    onPressed: _clearCart,
+                    onPressed: () {
+                      if (!_editLocked()) _clearCart();
+                    },
                     icon: const Icon(Icons.delete_sweep_outlined, size: 20),
                     label: Text(context.tr('Nadiifi', 'Clear'))),
             ]),
@@ -939,6 +1018,7 @@ class _PosScreenState extends State<PosScreen>
                               label: context.tr('Dhimis ETB (ikhtiyaari)', 'Discount ETB (optional)'),
                               child: TextField(
                                 controller: _discountCtrl,
+                                enabled: !_outcomeUnknown,
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                 textAlign: TextAlign.end,
                                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),

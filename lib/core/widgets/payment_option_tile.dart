@@ -17,13 +17,15 @@ class PaymentOptionTile extends StatelessWidget {
   final String title;
   final String? subtitle;
   final bool selected;
-  final VoidCallback onTap;
+  /// Null disables the tile.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
     return Semantics(
       button: true,
+      enabled: onTap != null,
       selected: selected,
       label: subtitle == null ? title : '$title, $subtitle',
       child: ExcludeSemantics(

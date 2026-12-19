@@ -30,9 +30,15 @@ String moneyPlain(num value) => moneyPlainCents(displayCents(value));
 /// [centsAsDecimal] so PostgreSQL receives the exact decimal representation.
 int centsFromValue(num value) => centsFromDecimal(value.toString());
 
+final _groupedAmount = RegExp(r'^[+-]?\d{1,3}(,\d{3})+(\.\d{1,2})?$');
+
+/// Parses money typed by a user. Thousands separators are accepted only when
+/// correctly grouped ("5,000"), so a decimal comma such as "5,5" stays invalid
+/// instead of silently becoming 55.
 int? tryCentsFromText(String value) {
-  final text = value.trim();
+  var text = value.trim();
   if (text.isEmpty) return null;
+  if (_groupedAmount.hasMatch(text)) text = text.replaceAll(',', '');
   try {
     return centsFromDecimal(text);
   } on FormatException {

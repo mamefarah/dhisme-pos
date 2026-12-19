@@ -69,7 +69,7 @@ Future<void> _fillCart(WidgetTester tester) async {
   await tester.enterText(
       find.byWidgetPredicate((w) =>
           w is TextField && (w.keyboardType.decimal ?? false) && w.decoration?.suffixText == 'ETB'),
-      '270');
+      '230');
   await tester.pumpAndSettle();
 }
 
@@ -141,14 +141,14 @@ void main() {
         await tester.pumpAndSettle();
       }
       await tester.enterText(cash, '5000');
-      await tester.enterText(mobile, '6500');
+      await tester.enterText(mobile, '6540');
       await tester.pumpAndSettle();
       await tester.tap(cash);
       await setKeyboard(tester, open: true);
       await savePng(tester, key, '$_out/05_payment_mixed_keyboard_$lang.png');
-      await setKeyboard(tester, open: false);
-      await tester.tap(find.textContaining(so ? 'Dhammee' : 'Complete'));
+      await tester.tap(find.textContaining(so ? 'Dhammee' : 'Complete').hitTestable());
       await tester.pumpAndSettle();
+      await setKeyboard(tester, open: false);
       await savePng(tester, key, '$_out/07_receipt_$lang.png');
       expect(sales.cashSaleCalls, hasLength(1));
     }, skip: skip != null);
