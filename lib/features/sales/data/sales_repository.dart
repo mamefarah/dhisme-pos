@@ -6,7 +6,7 @@ class SalesRepository {
     required List<Map<String, dynamic>> items,
     required List<Map<String, dynamic>> payments,
     String? customerId,
-    double discount = 0,
+    String discount = '0.00',
     String? notes,
     String? idempotencyKey,
   }) async {
@@ -25,7 +25,7 @@ class SalesRepository {
     required List<Map<String, dynamic>> items,
     required String customerId,
     required String reason,
-    double discount = 0,
+    String discount = '0.00',
     String? notes,
     String? idempotencyKey,
   }) async {
@@ -91,16 +91,18 @@ class SalesRepository {
     DateTime? from,
     DateTime? to,
   }) async {
-    var query = sb
-        .from('sales')
-        .select(
+    var query = sb.from('sales').select(
           'id, invoice_no, total_amount, refunded_amount, subtotal, discount, '
           'sale_type, payment_method, payment_status, status, created_at, '
           'profiles!seller_id(full_name), customers!customer_id(name)',
         );
 
-    if (from != null) query = query.gte('created_at', from.toUtc().toIso8601String());
-    if (to != null) query = query.lte('created_at', to.toUtc().toIso8601String());
+    if (from != null) {
+      query = query.gte('created_at', from.toUtc().toIso8601String());
+    }
+    if (to != null) {
+      query = query.lte('created_at', to.toUtc().toIso8601String());
+    }
 
     return List<Map<String, dynamic>>.from(
       await query.order('created_at', ascending: false).limit(limit) as List,
@@ -122,7 +124,8 @@ class SalesRepository {
       try {
         final data = await sb
             .from('sales')
-            .select('*, profiles!seller_id(full_name), customers!customer_id(name)')
+            .select(
+                '*, profiles!seller_id(full_name), customers!customer_id(name)')
             .eq('id', saleId)
             .maybeSingle();
         return data;

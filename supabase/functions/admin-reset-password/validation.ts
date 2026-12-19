@@ -169,3 +169,19 @@ export function extractBearerToken(authHeader: string | null): string | null {
   const token = match[1].trim();
   return token.length > 0 ? token : null;
 }
+
+/** Supabase includes the authenticated assurance level in the signed JWT. */
+export function hasMfaAssurance(token: string): boolean {
+  try {
+    const encoded = token.split(".")[1];
+    if (!encoded) return false;
+    const normalized = encoded.replace(/-/g, "+").replace(/_/g, "/").padEnd(
+      Math.ceil(encoded.length / 4) * 4,
+      "=",
+    );
+    const payload = JSON.parse(atob(normalized)) as Record<string, unknown>;
+    return payload.aal === "aal2";
+  } catch {
+    return false;
+  }
+}

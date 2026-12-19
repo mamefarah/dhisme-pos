@@ -36,13 +36,26 @@ void main() {
         isFalse,
       );
     });
+
+    test('rejects a one-cent mismatch instead of applying a tolerance', () {
+      expect(
+        FinancialRules.paymentSplitMatches(
+          saleTotal: 100.00,
+          paymentAmounts: const [99.99],
+        ),
+        isFalse,
+      );
+    });
   });
 
   group('purchase payment states', () {
     test('derives paid, partial, and unpaid correctly', () {
-      expect(FinancialRules.purchasePaymentStatus(total: 1000, paid: 0), 'unpaid');
-      expect(FinancialRules.purchasePaymentStatus(total: 1000, paid: 250), 'partial');
-      expect(FinancialRules.purchasePaymentStatus(total: 1000, paid: 1000), 'paid');
+      expect(
+          FinancialRules.purchasePaymentStatus(total: 1000, paid: 0), 'unpaid');
+      expect(FinancialRules.purchasePaymentStatus(total: 1000, paid: 250),
+          'partial');
+      expect(FinancialRules.purchasePaymentStatus(total: 1000, paid: 1000),
+          'paid');
     });
 
     test('rejects negative and excess payment', () {
