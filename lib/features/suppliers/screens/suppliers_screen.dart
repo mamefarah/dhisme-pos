@@ -28,7 +28,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
   void initState() { super.initState(); _future = _repo.listSuppliers(); }
   @override
   void dispose() { _search.dispose(); super.dispose(); }
-  void _reload() => setState(() => _future = _repo.listSuppliers(search: _search.text, activeOnly: _activeOnly));
+  void _reload() => setState(() { _future = _repo.listSuppliers(search: _search.text, activeOnly: _activeOnly); });
 
   @override
   Widget build(BuildContext context) {

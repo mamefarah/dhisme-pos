@@ -25,7 +25,7 @@ class _SupplierDetailScreenState extends State<SupplierDetailScreen> {
 
   @override
   void initState() { super.initState(); _reload(); }
-  void _reload() => setState(() => _future = Future.wait([_repo.listPurchases(widget.supplier.id), _repo.listPayments(widget.supplier.id)]).then((r) => (r[0], r[1])));
+  void _reload() => setState(() { _future = Future.wait([_repo.listPurchases(widget.supplier.id), _repo.listPayments(widget.supplier.id)]).then((r) => (r[0], r[1])); });
 
   @override
   Widget build(BuildContext context) {

@@ -161,15 +161,15 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                 final filtered = _applySearch(snapshot.data!);
                 if (snapshot.data!.isEmpty) return EmptyState(message: _emptyMessage(context));
                 if (filtered.isEmpty) return EmptyState(message: context.tr('Iib ku habboon raadinta lama helin.', 'No sales match your search.'));
-                final total = filtered.fold<double>(0, (s, e) => s + ((e['total_amount'] as num?)?.toDouble() ?? 0));
+                final summary = salesHistorySummary(filtered);
                 return Column(children: [
                   Container(
                     color: Colors.grey.shade100,
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                     child: Row(children: [
-                      Text(context.tr('${filtered.length} iib', '${filtered.length} sale${filtered.length == 1 ? '' : 's'}'), style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                      Text(context.tr('${summary.count} iib', '${summary.count} sale${summary.count == 1 ? '' : 's'}'), style: const TextStyle(fontSize: 12, color: Colors.black54)),
                       const Spacer(),
-                      Text(money(total), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      Text(money(summary.total), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                     ]),
                   ),
                   Expanded(
@@ -192,6 +192,20 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
       ),
     );
   }
+}
+
+// Credit requests stay 'draft' until the owner approves them, so they are
+// listed but must not count as money taken — this keeps the total in line
+// with the dashboard's Today Sales.
+({int count, double total}) salesHistorySummary(List<Map<String, dynamic>> sales) {
+  final completed = sales.where((s) {
+    final status = (s['status'] as String?)?.toLowerCase() ?? '';
+    return status == 'completed' || status.isEmpty;
+  });
+  return (
+    count: completed.length,
+    total: completed.fold<double>(0, (sum, s) => sum + ((s['total_amount'] as num?)?.toDouble() ?? 0)),
+  );
 }
 
 class _DateChip extends StatelessWidget {

@@ -5,6 +5,8 @@ import 'package:dhisme_pos/features/notifications/data/notifications_repository.
 import 'package:dhisme_pos/features/products/data/product_repository.dart';
 import 'package:dhisme_pos/features/products/models/product.dart';
 import 'package:dhisme_pos/features/sales/data/sales_repository.dart';
+import 'package:dhisme_pos/features/purchases/data/purchase_repository.dart';
+import 'package:dhisme_pos/features/purchases/models/purchase.dart';
 
 class FakeProductRepository extends ProductRepository {
   FakeProductRepository(this.products, this.categories);
@@ -22,7 +24,10 @@ class FakeCustomerRepository extends CustomerRepository {
   @override
   Future<List<Customer>> listCustomers(
           {String search = '', bool debtOnly = false}) async =>
-      customers;
+      customers
+          .where((c) => !debtOnly || c.hasDebt)
+          .where((c) => search.isEmpty || c.name.toLowerCase().contains(search.toLowerCase()))
+          .toList();
 }
 
 class FakeDashboardRepository extends DashboardRepository {
@@ -95,4 +100,12 @@ class FakeSalesRepository extends SalesRepository {
 
   @override
   Future<Map<String, dynamic>?> fetchStore(String storeId) async => store;
+}
+
+class FakePurchaseRepository extends PurchaseRepository {
+  FakePurchaseRepository(this.items);
+  final List<Purchase> items;
+
+  @override
+  Future<List<Purchase>> listPurchases() async => items;
 }

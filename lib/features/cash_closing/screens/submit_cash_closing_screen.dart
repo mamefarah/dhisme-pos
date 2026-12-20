@@ -3,12 +3,15 @@ import '../../../core/i18n/app_language.dart';
 import '../../../core/utils/dates.dart';
 import '../../../core/utils/errors.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/widgets/etb_total_bar.dart';
 import '../../auth/models/app_profile.dart';
 import '../data/cash_closing_repository.dart';
+import '../widgets/cash_difference_chip.dart';
 
 class SubmitCashClosingScreen extends StatefulWidget {
-  const SubmitCashClosingScreen({super.key, required this.profile});
+  const SubmitCashClosingScreen({super.key, required this.profile, this.repository});
   final AppProfile profile;
+  final CashClosingRepository? repository;
 
   @override
   State<SubmitCashClosingScreen> createState() => _SubmitCashClosingScreenState();
@@ -16,14 +19,18 @@ class SubmitCashClosingScreen extends StatefulWidget {
 
 class _SubmitCashClosingScreenState extends State<SubmitCashClosingScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _repo = CashClosingRepository();
+  late final _repo = widget.repository ?? CashClosingRepository();
   final _cash = TextEditingController();
   final _notes = TextEditingController();
   late Future<(Map<String, dynamic>?, Map<String, double>)> _future;
   bool _loading = false;
 
   @override
-  void initState() { super.initState(); _reload(); }
+  void initState() {
+    super.initState();
+    _cash.addListener(() => setState(() {}));
+    _reload();
+  }
   @override
   void dispose() { _cash.dispose(); _notes.dispose(); super.dispose(); }
 
@@ -57,7 +64,7 @@ class _SubmitCashClosingScreenState extends State<SubmitCashClosingScreen> {
     return AnimatedBuilder(
       animation: AppLanguage.instance,
       builder: (context, _) => Scaffold(
-        appBar: AppBar(title: Text(context.tr('Xiritaanka Lacagta Maalinlaha', 'Daily Cash Closing')), actions: [IconButton(onPressed: _reload, icon: const Icon(Icons.refresh), tooltip: context.tr('Cusboonaysii', 'Refresh'))]),
+        appBar: AppBar(title: Text(context.tr('Xiritaanka Maanta', 'Daily Cash Closing')), actions: [IconButton(onPressed: _reload, icon: const Icon(Icons.refresh), tooltip: context.tr('Cusboonaysii', 'Refresh'))]),
         body: FutureBuilder<(Map<String, dynamic>?, Map<String, double>)>(
           future: _future,
           builder: (context, snapshot) {
@@ -71,15 +78,23 @@ class _SubmitCashClosingScreenState extends State<SubmitCashClosingScreen> {
               if (status == 'submitted') _StatusBanner(icon: Icons.check_circle_outline, color: Colors.amber.shade700, background: Colors.amber.shade50, message: context.tr('Maanta horay ayaa loo gudbiyay. Waxaad cusboonaysiin kartaa tirada hoose.', 'Already submitted for today. You can update the figures below.')),
               if (status == 'rejected') _StatusBanner(icon: Icons.cancel_outlined, color: Colors.red.shade700, background: Colors.red.shade50, message: context.tr('Milkiiluhu wuu diiday. Sax oo mar kale gudbi.', 'Rejected by owner. Correct and resubmit.')),
               if (status == 'submitted' || status == 'rejected') const SizedBox(height: 12),
-              Card(child: ListTile(leading: const Icon(Icons.calendar_today_outlined), title: Text(context.tr('Taariikhda xiritaanka', 'Closing date')), subtitle: Text(todayIsoDate(), style: const TextStyle(fontWeight: FontWeight.bold)))),
+              EtbTotalBar(
+                label: context.tr('Caddaanka la filayo', 'Expected cash in drawer'),
+                cents: ((stats['cash'] ?? 0) * 100).round(),
+                detail: '${context.tr('Taariikhda', 'Date')} ${todayIsoDate()}',
+              ),
+              const SizedBox(height: 16),
+              TextFormField(controller: _cash, keyboardType: const TextInputType.numberWithOptions(decimal: true), textInputAction: TextInputAction.next, decoration: InputDecoration(labelText: context.tr('Caddaanka aad tirisay (ETB)', 'Cash you counted (ETB)'), prefixIcon: const Icon(Icons.payments_outlined), hintText: '0.00'), validator: (v) { if (v == null || v.trim().isEmpty) return context.tr('Geli lacagta caddaanka ah ee dhabta ah', 'Please enter the actual cash amount'); final val = double.tryParse(v.trim()); if (val == null) return context.tr('Geli tiro sax ah', 'Please enter a valid number'); if (val < 0) return context.tr('Lacagtu taban ma noqon karto', 'Amount cannot be negative'); return null; }),
+              if (double.tryParse(_cash.text.trim()) case final counted? when counted >= 0) ...[
+                const SizedBox(height: 8),
+                Align(alignment: Alignment.centerLeft, child: CashDifferenceChip(expected: stats['cash'] ?? 0, counted: counted)),
+              ],
               const SizedBox(height: 12),
               _StatsCard(stats: stats),
               const SizedBox(height: 12),
-              TextFormField(controller: _cash, keyboardType: const TextInputType.numberWithOptions(decimal: true), textInputAction: TextInputAction.next, decoration: InputDecoration(labelText: context.tr('Lacagta caddaanka ah ee gacanta ku jirta (ETB)', 'Actual cash in hand (ETB)'), prefixIcon: const Icon(Icons.payments_outlined), hintText: '0.00'), validator: (v) { if (v == null || v.trim().isEmpty) return context.tr('Geli lacagta caddaanka ah ee dhabta ah', 'Please enter the actual cash amount'); final val = double.tryParse(v.trim()); if (val == null) return context.tr('Geli tiro sax ah', 'Please enter a valid number'); if (val < 0) return context.tr('Lacagtu taban ma noqon karto', 'Amount cannot be negative'); return null; }),
-              const SizedBox(height: 12),
-              TextFormField(controller: _notes, minLines: 3, maxLines: 5, textInputAction: TextInputAction.done, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: context.tr('Qoraal / sharaxaad farqi (ikhtiyaari)', 'Notes / difference explanation (optional)'), prefixIcon: const Icon(Icons.notes_outlined), alignLabelWithHint: true)),
+              TextFormField(controller: _notes, minLines: 3, maxLines: 5, textInputAction: TextInputAction.done, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: context.tr('Qoraal (ikhtiyaari)', 'Notes (optional)'), helperText: context.tr('Sharax haddii ay jirto farqi', 'Explain any difference'), prefixIcon: const Icon(Icons.notes_outlined), alignLabelWithHint: true)),
               const SizedBox(height: 20),
-              FilledButton.icon(onPressed: _loading ? null : _submit, icon: _loading ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.send_outlined), label: Text(status == 'submitted' ? context.tr('Cusboonaysii Xiritaanka', 'Update Closing') : context.tr('Gudbi Xiritaanka', 'Submit Closing'))),
+              FilledButton.icon(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)), onPressed: _loading ? null : _submit, icon: _loading ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.send_outlined), label: Text(status == 'submitted' ? context.tr('Cusboonaysii Xiritaanka', 'Update Closing') : context.tr('Gudbi Xiritaanka', 'Submit Closing'))),
             ]));
           },
         ),
@@ -112,16 +127,14 @@ class _StatsCard extends StatelessWidget {
   final Map<String, double> stats;
   @override
   Widget build(BuildContext context) {
-    final cash = stats['cash'] ?? 0;
     final bank = stats['bank'] ?? 0;
     final mobile = stats['mobile_money'] ?? 0;
     final credit = stats['credit'] ?? 0;
     return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(context.tr('Soo-koobidda Iibka Maanta', "Today's Sales Summary"), style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+      Text(context.tr('Lacagaha kale ee maanta', 'Other payments today'), style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
       const SizedBox(height: 12),
-      _MoneyRow(label: context.tr('Caddaan la filayo', 'Expected in drawer'), value: cash, bold: true),
       _MoneyRow(label: context.tr('Bangiga', 'Bank transfers'), value: bank),
-      _MoneyRow(label: 'Mobile Money', value: mobile),
+      _MoneyRow(label: context.tr('Lacagta dhijitaalka', 'Mobile money'), value: mobile),
       _MoneyRow(label: context.tr('Iib deyn ah', 'Credit sales'), value: credit),
     ])));
   }

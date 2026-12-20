@@ -20,7 +20,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
   @override
   void initState() { super.initState(); _reload(); }
-  void _reload() => setState(() => _future = _repo.listExpenses());
+  void _reload() => setState(() { _future = _repo.listExpenses(); });
 
   String _paymentLabel(BuildContext context, String method) {
     switch (method) {

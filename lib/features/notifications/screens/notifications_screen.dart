@@ -18,7 +18,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   @override
   void initState() { super.initState(); _reload(); }
-  void _reload() => setState(() => _future = _repo.listNotifications());
+  void _reload() => setState(() { _future = _repo.listNotifications(); });
 
   Future<void> _markAll() async {
     setState(() => _markingAll = true);

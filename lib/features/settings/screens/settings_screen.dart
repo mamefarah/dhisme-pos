@@ -8,19 +8,21 @@ import '../../employees/screens/employees_screen.dart';
 import '../../expenses/screens/expenses_screen.dart';
 import '../../guides/screens/guides_screen.dart';
 import '../../products/screens/stock_reconciliation_screen.dart';
+import '../../purchases/screens/purchases_screen.dart';
 import '../../reports/screens/reports_screen.dart';
 import 'store_settings_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.profile, this.pendingApprovals = 0, this.onApprovalsChanged});
+  const SettingsScreen({super.key, required this.profile, this.pendingApprovals = 0, this.onApprovalsChanged, this.authRepository});
   final AppProfile profile;
+  final AuthRepository? authRepository;
   /// Owner only: shown on the Approvals entry, which this screen hosts for the owner's "More" tab.
   final int pendingApprovals;
   final VoidCallback? onApprovalsChanged;
 
   @override
   Widget build(BuildContext context) {
-    final repo = AuthRepository();
+    final repo = authRepository ?? AuthRepository();
     final userId = repo.currentUserId ?? '';
     return Scaffold(
       appBar: AppBar(title: Text(profile.canDecideApprovals ? context.tr('Kale', 'More') : context.tr('Dejinta', 'Settings'))),
@@ -101,6 +103,16 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 12),
             ],
             if (profile.isOwner || profile.isManager) ...[
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.local_shipping_outlined),
+                  title: Text(context.tr('Iibsiyada', 'Purchases')),
+                  subtitle: Text(context.tr('Diiwaangeli alaabta aad ka heshay alaab-qeybiyeyaasha', 'Record stock received from suppliers')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PurchasesScreen(profile: profile))),
+                ),
+              ),
+              const SizedBox(height: 12),
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.money_off_outlined),
