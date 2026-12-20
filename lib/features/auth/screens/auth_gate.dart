@@ -10,20 +10,25 @@ import '../models/app_profile.dart';
 import 'login_screen.dart';
 
 class AuthGate extends StatefulWidget {
-  const AuthGate({super.key});
+  const AuthGate({super.key, this.repository});
+  final AuthRepository? repository;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
 }
 
 class _AuthGateState extends State<AuthGate> {
-  final _repo = AuthRepository();
+  late final _repo = widget.repository ?? AuthRepository();
   StreamSubscription<AuthState>? _authSub;
 
   bool _loading = true;
   AppProfile? _profile;
   String? _profileError;
   bool _registering = false;
+  // initState and the tokenRefreshed event can both start a load on cold
+  // start; only the newest one may update the screen, or a slow request made
+  // with the expired token can replace a good profile with an error.
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -55,6 +60,8 @@ class _AuthGateState extends State<AuthGate> {
   }
 
   Future<void> _loadProfile() async {
+    final seq = ++_loadSeq;
+    bool stale() => seq != _loadSeq || !mounted;
     if (!_repo.hasSession) {
       if (mounted) {
         setState(() {
@@ -70,6 +77,7 @@ class _AuthGateState extends State<AuthGate> {
 
     try {
       final profile = await _repo.currentProfile();
+      if (stale()) return;
 
       // Profile exists — normal login path.
       if (profile != null) {
@@ -100,9 +108,11 @@ class _AuthGateState extends State<AuthGate> {
             );
           }
           final created = await _repo.currentProfile();
+          if (stale()) return;
           if (mounted) setState(() { _profile = created; _loading = false; _registering = false; });
         } catch (e) {
           final existing = await _repo.currentProfile();
+          if (stale()) return;
           if (existing != null) {
             if (mounted) setState(() { _profile = existing; _loading = false; _registering = false; });
           } else {
@@ -121,6 +131,7 @@ class _AuthGateState extends State<AuthGate> {
       // Profile truly missing for a non-signup user (e.g. employee with no profile row).
       if (mounted) setState(() { _profile = null; _loading = false; });
     } catch (e) {
+      if (stale()) return;
       if (mounted) {
         setState(() { _loading = false; _profileError = _describeProfileError(e); });
       }
