@@ -1,6 +1,7 @@
 import 'package:dhisme_pos/features/auth/models/app_profile.dart';
 import 'package:dhisme_pos/features/customers/models/customer.dart';
 import 'package:dhisme_pos/features/products/models/product.dart';
+import 'package:dhisme_pos/features/purchases/models/purchase.dart';
 
 const demoStoreId = 'store-demo';
 
@@ -145,3 +146,20 @@ const demoStore = <String, dynamic>{
   'phone': '+251 911 000 000',
   'address': 'Jigjiga, Somali Region',
 };
+
+Purchase _purchase(String id, String? supplier, String status, double total, int day) => Purchase(
+      id: id,
+      storeId: demoStoreId,
+      supplierName: supplier,
+      invoiceRef: 'SUP-$id',
+      purchaseDate: DateTime(2026, 12, day),
+      paymentStatus: status,
+      totalAmount: total,
+      createdAt: DateTime(2026, 12, day),
+    );
+
+final demoPurchases = [
+  _purchase('1042', 'Dangote Cement Distributor Jigjiga Main Branch', 'unpaid', 42500, 20),
+  _purchase('1041', 'Hormuud Steel', 'partial', 18250.5, 18),
+  _purchase('1040', null, 'paid', 3600, 15),
+];

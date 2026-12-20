@@ -5,6 +5,7 @@ import 'package:dhisme_pos/core/i18n/app_language.dart';
 import 'package:dhisme_pos/core/theme/app_theme.dart';
 import 'package:dhisme_pos/features/auth/screens/startup_screen.dart';
 import 'package:dhisme_pos/features/dashboard/screens/dashboard_screen.dart';
+import 'package:dhisme_pos/features/purchases/screens/purchases_screen.dart';
 import 'package:dhisme_pos/features/sales/screens/pos_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -188,5 +189,20 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await savePng(tester, key, '$_out/08_startup.png');
+  }, skip: skip != null);
+
+  for (final lang in ['en', 'so']) {
+    testWidgets('after: purchases ($lang)', (tester) async {
+      await AppLanguage.instance.setLanguage(lang);
+      final key = GlobalKey();
+      await pumpPhone(tester, _app(PurchasesScreen(profile: demoOwner, repository: FakePurchaseRepository(demoPurchases))), boundaryKey: key);
+      await savePng(tester, key, '$_out/batch2/10_purchases_$lang.png');
+    }, skip: skip != null);
+  }
+
+  testWidgets('after: purchases empty', (tester) async {
+    final key = GlobalKey();
+    await pumpPhone(tester, _app(PurchasesScreen(profile: demoOwner, repository: FakePurchaseRepository(const []))), boundaryKey: key);
+    await savePng(tester, key, '$_out/batch2/11_purchases_empty.png');
   }, skip: skip != null);
 }
