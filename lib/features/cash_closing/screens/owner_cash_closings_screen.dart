@@ -110,7 +110,7 @@ class _ClosingCard extends StatelessWidget {
 
   String _statusLabel(BuildContext context) { switch (_status) { case 'approved': return context.tr('La ansixiyay', 'Approved'); case 'rejected': return context.tr('La diiday', 'Rejected'); default: return context.tr('Dib-u-eegis sugaya', 'Waiting for review'); } }
   StatusTone _statusTone() => switch (_status) { 'approved' => StatusTone.success, 'rejected' => StatusTone.danger, _ => StatusTone.info };
-  String _submittedTime() { final dt = DateTime.tryParse(data['created_at'] as String? ?? ''); return dt == null ? '—' : '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'; }
+  String _submittedTime() { final dt = DateTime.tryParse(data['created_at'] as String? ?? '')?.toLocal(); return dt == null ? '—' : '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'; }
 
   @override
   Widget build(BuildContext context) {

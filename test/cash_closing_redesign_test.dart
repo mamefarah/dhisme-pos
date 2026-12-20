@@ -110,6 +110,18 @@ void main() {
       expect(tester.getSize(find.widgetWithText(ChoiceChip, 'All')).height, greaterThanOrEqualTo(48));
     });
 
+    testWidgets('submit time is shown in the phone\'s local time', (tester) async {
+      // Supabase returns timestamptz in UTC; showing it raw put a 20:34
+      // submission at 17:34 on a phone in East Africa Time.
+      const utc = '2026-12-20T17:34:00+00:00';
+      final local = DateTime.parse(utc).toLocal();
+      final hhmm = '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+      configurePhone(tester);
+      await tester.pumpWidget(_app(OwnerCashClosingsScreen(profile: demoOwner, repository: _FakeClosings(rows: [{..._submitted, 'created_at': utc}]))));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('submitted $hhmm'), findsOneWidget);
+    });
+
     testWidgets('empty list explains what is waiting', (tester) async {
       configurePhone(tester);
       await tester.pumpWidget(_app(OwnerCashClosingsScreen(profile: demoOwner, repository: _FakeClosings())));
