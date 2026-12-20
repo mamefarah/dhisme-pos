@@ -6,25 +6,37 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../../core/i18n/app_language.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/dates.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/widgets/etb_total_bar.dart';
+import '../../../core/widgets/status_chip.dart';
 import '../../auth/models/app_profile.dart';
 import '../data/sales_repository.dart';
 import 'return_sale_screen.dart';
 
 class ReceiptScreen extends StatefulWidget {
-  const ReceiptScreen({super.key, required this.saleId, required this.profile, this.initialData});
+  const ReceiptScreen({
+    super.key,
+    required this.saleId,
+    required this.profile,
+    this.initialData,
+    this.repository,
+    this.justCompleted = false,
+  });
 
   final String saleId;
   final AppProfile profile;
   final Map<String, dynamic>? initialData;
+  final SalesRepository? repository;
+  final bool justCompleted;
 
   @override
   State<ReceiptScreen> createState() => _ReceiptScreenState();
 }
 
 class _ReceiptScreenState extends State<ReceiptScreen> {
-  final _repo = SalesRepository();
+  late final _repo = widget.repository ?? SalesRepository();
 
   Map<String, dynamic>? _sale;
   String _storeName = 'Dukaan Dhisme POS';
@@ -221,73 +233,200 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
   pw.Widget _pdfMetaRow(String label, String value) => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 1), child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [pw.SizedBox(width: 48, child: pw.Text(label, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700))), pw.Expanded(child: pw.Text(value, style: const pw.TextStyle(fontSize: 8, color: PdfColors.black)))]));
   pw.Widget _pdfTotalRow(String label, String value) => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 1), child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text(label, style: const pw.TextStyle(fontSize: 9, color: PdfColors.black)), pw.Text(value, style: const pw.TextStyle(fontSize: 9, color: PdfColors.black))]));
 
+  // Read from the server, not from what this device sent: after a retry the two can differ.
+  List<Map<String, dynamic>> get _breakdown =>
+      ((_sale?['payments'] as List?) ?? const []).whereType<Map>().map(Map<String, dynamic>.from).toList();
+
+  String _methodLabel(String? method) {
+    switch (method) {
+      case 'cash': return _t('Caddaan', 'Cash');
+      case 'bank': return _t('Bangiga', 'Bank transfer');
+      case 'mobile_money': return _t('Lacagta dhijitaalka', 'Mobile money');
+      default: return method ?? '—';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return AnimatedBuilder(
       animation: AppLanguage.instance,
       builder: (context, _) => Scaffold(
-        appBar: AppBar(
-          title: Text(_sale != null ? _invoiceNo : context.tr('Rasiid', 'Receipt')),
-          actions: [
-            if (_sale != null)
-              _generatingPdf
-                  ? const Padding(padding: EdgeInsets.all(14), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)))
-                  : Row(mainAxisSize: MainAxisSize.min, children: [
-                      IconButton(onPressed: _printPdf, icon: const Icon(Icons.print_outlined), tooltip: context.tr('Daabac rasiidka', 'Print receipt')),
-                      IconButton(onPressed: _sharePdf, icon: const Icon(Icons.share_outlined), tooltip: context.tr('Wadaag PDF', 'Share PDF')),
-                    ]),
-          ],
-        ),
+        appBar: AppBar(title: Text(_sale != null ? _invoiceNo : context.tr('Rasiid', 'Receipt'))),
         body: _loading && _sale == null
             ? const Center(child: CircularProgressIndicator())
             : _sale == null
                 ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.receipt_long_outlined, size: 64, color: Colors.black26),
+                    const Icon(Icons.receipt_long_outlined, size: 64, color: Color(0xFF6B7890)),
                     const SizedBox(height: 16),
                     Text(context.tr('Rasiid lama heli karo.', 'Receipt not available.'), style: const TextStyle(fontSize: 16)),
                     const SizedBox(height: 12),
                     FilledButton.icon(onPressed: _loadDetails, icon: const Icon(Icons.refresh), label: Text(context.tr('Mar kale isku day', 'Retry'))),
                   ])))
-                : SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(children: [
-                      Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        Text(_storeName, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-                        if (_storePhone != null) ...[const SizedBox(height: 2), Text(_storePhone!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.black54, fontSize: 13))],
-                        if (_storeAddress != null) ...[const SizedBox(height: 2), Text(_storeAddress!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.black54, fontSize: 13))],
-                      ]))),
-                      const SizedBox(height: 12),
-                      if (_isCreditUnpaid) Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10), margin: const EdgeInsets.only(bottom: 12), decoration: BoxDecoration(color: Colors.amber.shade50, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.amber.shade300)), child: Row(children: [Icon(Icons.schedule, size: 18, color: Colors.amber.shade800), const SizedBox(width: 8), Expanded(child: Text('${context.tr('Bixintu way sugaysaa — deyn taagan', 'Payment pending — amount due')}: ${money(_total)}', style: TextStyle(fontSize: 13, color: Colors.amber.shade900, fontWeight: FontWeight.w600)))])),
-                      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
-                        _MetaRow(label: context.tr('Invoice', 'Invoice'), value: _invoiceNo, bold: true),
-                        _MetaRow(label: context.tr('Taariikh', 'Date'), value: _dateLabel),
-                        _MetaRow(label: context.tr('Iibiye', 'Seller'), value: _sellerName),
-                        _MetaRow(label: context.tr('Macmiil', 'Customer'), value: _customerName),
-                        _MetaRow(label: context.tr('Bixin', 'Payment'), value: _paymentLabel),
-                        _MetaRow(label: context.tr('Xaalad', 'Status'), value: _statusLabel, valueColor: _statusLabel == context.tr('Dhammaystiran', 'Completed') ? Colors.green : null),
-                        if (_referenceNo != null && _referenceNo!.isNotEmpty) _MetaRow(label: 'Ref No', value: _referenceNo!),
-                        if (_notes != null && _notes!.isNotEmpty) _MetaRow(label: context.tr('Qoraal', 'Notes'), value: _notes!),
-                      ]))),
-                      const SizedBox(height: 12),
-                      if (_loading) Card(child: Padding(padding: const EdgeInsets.all(24), child: Center(child: Column(children: [const CircularProgressIndicator(), const SizedBox(height: 8), Text(context.tr('Alaabta ayaa la soo gelinayaa…', 'Loading items…'), style: const TextStyle(color: Colors.black45))]))))
-                      else Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(context.tr('Alaabta', 'Items'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 8),
-                        if (_error != null && _items.isEmpty) Text(_error!, style: const TextStyle(color: Colors.black45, fontSize: 13))
-                        else if (_items.isEmpty) Text(context.tr('Faahfaahinta alaabta iibkan lama heli karo.', 'Item details not available for this sale.'), style: const TextStyle(color: Colors.black45, fontSize: 13))
-                        else ...[const Divider(height: 1), for (final item in _items) ...[const SizedBox(height: 10), Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_itemName(item), style: const TextStyle(fontWeight: FontWeight.w600)), Text('${_fmtQty(_itemQty(item))} ${_itemUnit(item)}  ×  ${money(_itemUnitPrice(item))}', style: const TextStyle(fontSize: 12, color: Colors.black54))])), Text(money(_itemTotal(item)), style: const TextStyle(fontWeight: FontWeight.w600))])], const SizedBox(height: 10), const Divider(height: 1)],
-                      ]))),
-                      const SizedBox(height: 12),
-                      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [if (_discount > 0) ...[_MetaRow(label: context.tr('Subtotal', 'Subtotal'), value: money(_subtotal)), _MetaRow(label: context.tr('Dhimis', 'Discount'), value: '− ${money(_discount)}', valueColor: Colors.red)], _MetaRow(label: context.tr('Wadar', 'Total'), value: money(_total), bold: true, valueColor: cs.primary)]))),
-                      const SizedBox(height: 24),
-                      SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _generatingPdf ? null : _printPdf, icon: _generatingPdf ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.print_outlined), label: Text(context.tr('Daabac Rasiid', 'Print Receipt')))),
-                      const SizedBox(height: 8),
-                      SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: _generatingPdf ? null : _sharePdf, icon: const Icon(Icons.share_outlined), label: Text(context.tr('Wadaag PDF', 'Share PDF')))),
-                      if (_canReturn) ...[const SizedBox(height: 8), SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: _openReturn, icon: const Icon(Icons.undo_outlined), label: Text(context.tr('Diiwaangeli Celin / Refund', 'Record Return / Refund'))))],
-                      const SizedBox(height: 12),
-                    ]),
+                : _buildBody(context),
+        bottomNavigationBar: _sale == null ? null : _buildActionBar(context),
+      ),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    final colors = context.appColors;
+    final totalCents = displayCents(_total);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+      children: [
+        if (widget.justCompleted)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: colors.success.container, borderRadius: BorderRadius.circular(16)),
+            child: Row(children: [
+              Icon(Icons.check_circle, size: 44, color: colors.success.main),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(context.tr('Iibka waa la dhammeeyay', 'Sale completed'),
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: colors.success.onContainer)),
                   ),
+                  Text(_invoiceNo, style: TextStyle(fontSize: 13, color: colors.success.onContainer)),
+                ]),
+              ),
+            ]),
+          ),
+        EtbTotalBar(
+          label: context.tr('Wadar', 'Total'),
+          cents: totalCents,
+          detail: _discount > 0 ? '${context.tr('Subtotal', 'Subtotal')} ${money(_subtotal)} · ${context.tr('Dhimis', 'Discount')} − ${money(_discount)}' : null,
+        ),
+        const SizedBox(height: 12),
+        if (_isCreditUnpaid)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(color: colors.warning.container, borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              Icon(Icons.schedule, size: 20, color: colors.warning.onContainer),
+              const SizedBox(width: 8),
+              Expanded(child: Text('${context.tr('Bixintu way sugaysaa — deyn taagan', 'Payment pending — amount due')}: ${money(_total)}',
+                  style: TextStyle(fontSize: 14, color: colors.warning.onContainer, fontWeight: FontWeight.w700))),
+            ]),
+          ),
+        if (_breakdown.isNotEmpty)
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(context.tr('Bixinta', 'Payment'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.navy)),
+            const SizedBox(height: 8),
+            for (final payment in _breakdown)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(children: [
+                  Expanded(child: Text(_methodLabel(payment['payment_method'] as String?), style: const TextStyle(fontSize: 15))),
+                  Text(moneyCents(tryCentsFromText('${payment['amount']}') ?? 0), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                ]),
+              ),
+          ]))),
+        Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(children: [
+          _MetaRow(label: context.tr('Invoice', 'Invoice'), value: _invoiceNo, bold: true),
+          _MetaRow(label: context.tr('Taariikh', 'Date'), value: _dateLabel),
+          _MetaRow(label: context.tr('Iibiye', 'Seller'), value: _sellerName),
+          _MetaRow(label: context.tr('Macmiil', 'Customer'), value: _customerName),
+          _MetaRow(label: context.tr('Bixin', 'Payment'), value: _paymentLabel),
+          _MetaRow(label: context.tr('Xaalad', 'Status'), value: _statusLabel, valueColor: _statusLabel == context.tr('Dhammaystiran', 'Completed') ? colors.success.main : null),
+          if (_referenceNo != null && _referenceNo!.isNotEmpty) _MetaRow(label: 'Ref No', value: _referenceNo!),
+          if (_notes != null && _notes!.isNotEmpty) _MetaRow(label: context.tr('Qoraal', 'Notes'), value: _notes!),
+        ]))),
+        if (_loading)
+          Card(child: Padding(padding: const EdgeInsets.all(24), child: Center(child: Column(children: [const CircularProgressIndicator(), const SizedBox(height: 8), Text(context.tr('Alaabta ayaa la soo gelinayaa…', 'Loading items…'), style: const TextStyle(color: Color(0xFF3F4F66)))]))))
+        else
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(context.tr('Alaabta', 'Items'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.navy)),
+            const SizedBox(height: 8),
+            if (_error != null && _items.isEmpty) Text(_error!, style: const TextStyle(color: Color(0xFF3F4F66), fontSize: 13))
+            else if (_items.isEmpty) Text(context.tr('Faahfaahinta alaabta iibkan lama heli karo.', 'Item details not available for this sale.'), style: const TextStyle(color: Color(0xFF3F4F66), fontSize: 13))
+            else ...[
+              const Divider(height: 1),
+              for (final item in _items) ...[
+                const SizedBox(height: 10),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(_itemName(item), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+                    Text('${_fmtQty(_itemQty(item))} ${_itemUnit(item)}  ×  ${money(_itemUnitPrice(item))}', style: const TextStyle(fontSize: 12, color: Color(0xFF3F4F66))),
+                  ])),
+                  const SizedBox(width: 8),
+                  Text(money(_itemTotal(item)), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                ]),
+              ],
+              const SizedBox(height: 10),
+              const Divider(height: 1),
+            ],
+          ]))),
+        if (_canReturn) ...[
+          const SizedBox(height: 4),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _openReturn,
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              icon: const Icon(Icons.undo_outlined),
+              label: Text(context.tr('Diiwaangeli Celin / Refund', 'Record Return / Refund')),
+            ),
+          ),
+        ],
+        if (_error != null && _items.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          StatusChip(label: _error!, tone: StatusTone.warning),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildActionBar(BuildContext context) {
+    final amber = context.appColors.amber.main;
+    return Material(
+      elevation: 10,
+      color: Colors.white,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (widget.justCompleted) ...[
+              FilledButton.icon(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.add_shopping_cart),
+                label: Text(context.tr('Iib cusub', 'New sale')),
+                style: FilledButton.styleFrom(
+                  backgroundColor: amber,
+                  foregroundColor: AppTheme.navy,
+                  minimumSize: const Size.fromHeight(56),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _generatingPdf ? null : _printPdf,
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                  icon: _generatingPdf ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.print_outlined),
+                  label: Text(context.tr('Daabac Rasiid', 'Print Receipt'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _generatingPdf ? null : _sharePdf,
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                  icon: const Icon(Icons.share_outlined),
+                  label: Text(context.tr('Wadaag PDF', 'Share PDF'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ]),
+          ]),
+        ),
       ),
     );
   }
@@ -305,7 +444,7 @@ class _MetaRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 90, child: Text(label, style: const TextStyle(color: Colors.black54, fontSize: 13))),
+        SizedBox(width: 90, child: Text(label, style: const TextStyle(color: Color(0xFF3F4F66), fontSize: 13))),
         Expanded(child: Text(value, style: TextStyle(fontWeight: bold ? FontWeight.bold : FontWeight.w500, fontSize: bold ? 14 : 13, color: valueColor))),
       ]),
     );

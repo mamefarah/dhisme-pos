@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../../../core/i18n/app_language.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/errors.dart';
 import '../../../core/utils/idempotency.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/widgets/etb_total_bar.dart';
 import '../../auth/models/app_profile.dart';
 import '../../customers/data/customer_repository.dart';
 import '../../customers/models/customer.dart';
@@ -13,6 +15,9 @@ import '../../products/models/product.dart';
 import '../data/sales_repository.dart';
 import '../data/checkout_attempt_store.dart';
 import '../data/parked_cart_store.dart';
+import '../widgets/cart_line_tile.dart';
+import '../widgets/product_grid_card.dart';
+import 'pos_payment_screen.dart';
 import 'receipt_screen.dart';
 
 class CartLine {
@@ -24,17 +29,27 @@ class CartLine {
 }
 
 class PosScreen extends StatefulWidget {
-  const PosScreen({super.key, required this.profile});
+  const PosScreen({
+    super.key,
+    required this.profile,
+    this.productRepository,
+    this.customerRepository,
+    this.salesRepository,
+  });
   final AppProfile profile;
+  final ProductRepository? productRepository;
+  final CustomerRepository? customerRepository;
+  final SalesRepository? salesRepository;
 
   @override
   State<PosScreen> createState() => _PosScreenState();
 }
 
-class _PosScreenState extends State<PosScreen> {
-  final _productRepo = ProductRepository();
-  final _customerRepo = CustomerRepository();
-  final _salesRepo = SalesRepository();
+class _PosScreenState extends State<PosScreen>
+    with SingleTickerProviderStateMixin {
+  late final _productRepo = widget.productRepository ?? ProductRepository();
+  late final _customerRepo = widget.customerRepository ?? CustomerRepository();
+  late final _salesRepo = widget.salesRepository ?? SalesRepository();
   final _checkoutStore = CheckoutAttemptStore();
   final _parkedCartStore = ParkedCartStore();
   final List<CartLine> _cart = [];
@@ -53,7 +68,18 @@ class _PosScreenState extends State<PosScreen> {
   String? _customerId;
   String? _operationKey;
   bool _loading = false;
+  // True when the last checkout failed in a way that may still have saved it on the server
+  // (timeout, lost connection, or an attempt restored after a restart). Editing is locked so a
+  // retry sends the identical request instead of a different sale under the same key.
+  bool _outcomeUnknown = false;
+  // The exact request sent under _operationKey. A retry resends it unchanged because the
+  // server rejects a reused key whose request differs.
+  CheckoutAttempt? _pendingAttempt;
+  bool _restoreChecked = false;
   bool _dataLoading = true;
+  bool _paymentOpen = false;
+  late final TabController _tabs = TabController(length: 2, vsync: this);
+  final _paymentRevision = ValueNotifier<int>(0);
 
   List<Product> get _visible {
     var list = _products;
@@ -90,6 +116,8 @@ class _PosScreenState extends State<PosScreen> {
 
   @override
   void dispose() {
+    _tabs.dispose();
+    _paymentRevision.dispose();
     _searchCtrl.dispose();
     _reason.dispose();
     _referenceCtrl.dispose();
@@ -115,7 +143,11 @@ class _PosScreenState extends State<PosScreen> {
         _categories = (results[2] as List).cast<Map<String, dynamic>>();
         _dataLoading = false;
       });
-      await _restorePendingAttempt();
+      // Only a fresh screen needs the stored attempt; afterwards in-memory state is newer.
+      if (!_restoreChecked) {
+        _restoreChecked = true;
+        await _restorePendingAttempt();
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _dataLoading = false);
@@ -127,6 +159,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   void _addToCart(Product p) {
+    if (_editLocked()) return;
     CartLine? existing;
     for (final c in _cart) {
       if (c.product.id == p.id) {
@@ -150,6 +183,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   void _increment(int i) {
+    if (_editLocked()) return;
     final c = _cart[i];
     if (c.quantity + 1 > c.product.currentStock) {
       _showError(context.tr(
@@ -165,6 +199,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   void _decrement(int i) {
+    if (_editLocked()) return;
     final c = _cart[i];
     setState(() {
       _invalidatePendingOperation();
@@ -173,6 +208,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   void _editQty(int i) {
+    if (_editLocked()) return;
     final c = _cart[i];
     final ctrl = TextEditingController(text: _fmt(c.quantity));
     showDialog<void>(
@@ -239,6 +275,8 @@ class _PosScreenState extends State<PosScreen> {
       _bankSplitCtrl.clear();
       _mobileSplitCtrl.clear();
       _operationKey = null;
+      _pendingAttempt = null;
+      _outcomeUnknown = false;
     });
   }
 
@@ -255,6 +293,12 @@ class _PosScreenState extends State<PosScreen> {
       ];
     }
 
+    final splitTexts = [_cashSplitCtrl.text, _bankSplitCtrl.text, _mobileSplitCtrl.text];
+    if (splitTexts.any((t) => t.trim().isNotEmpty && tryCentsFromText(t) == null)) {
+      _showError(context.tr('Qadar bixineed ayaa khaldan. Geli tiro sida 5000 ama 5000.50.',
+          'One payment amount is not a valid number. Enter it like 5000 or 5000.50.'));
+      return null;
+    }
     if (_cashSplitCents < 0 || _bankSplitCents < 0 || _mobileSplitCents < 0) {
       _showError(context.tr('Qaybaha bixintu ma noqon karaan tiro taban.',
           'Payment splits cannot be negative.'));
@@ -281,7 +325,102 @@ class _PosScreenState extends State<PosScreen> {
     ];
   }
 
+  bool _validateDiscount() {
+    if (_discountCents < 0 ||
+        tryCentsFromText(_discountCtrl.text) == null &&
+            _discountCtrl.text.trim().isNotEmpty) {
+      _showError(context.tr('Dhimistu ma noqon karto tiro taban.',
+          'Discount cannot be negative.'));
+      return false;
+    }
+    if (_discountCents >= _subtotalCents && _subtotalCents > 0) {
+      _showError(context.tr('Dhimistu waa inay ka yaraataa wadarta cart-ka.',
+          'Discount must be lower than the cart total.'));
+      return false;
+    }
+    // Mirrors the caps enforced in create_cash_sale_v2 / request_credit_sale_v2.
+    final capPercent = widget.profile.isSeller ? 2 : (widget.profile.isManager ? 5 : null);
+    if (capPercent != null && _discountCents * 100 > _subtotalCents * capPercent) {
+      final maxCents = _subtotalCents * capPercent ~/ 100;
+      _showError(context.tr(
+        'Dhimista ugu badan ee aad bixin karto waa $capPercent% (${moneyCents(maxCents)}). Milkiilaha weydii haddii dhimis ka badan loo baahdo.',
+        'The most discount you can give is $capPercent% (${moneyCents(maxCents)}). Ask the owner if a bigger discount is needed.',
+      ));
+      return false;
+    }
+    return true;
+  }
+
+  void _update(VoidCallback change) {
+    setState(change);
+    _paymentRevision.value++;
+  }
+
+  void _closePayment() {
+    if (!_paymentOpen) return;
+    _paymentOpen = false;
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _openPayment() async {
+    if (_cart.isEmpty) {
+      _showError(context.tr(
+        'Cart-ku wuu madhan yahay. Ku dar alaab ka hor intaadan iibka dhamaystirin.',
+        'Your cart is empty. Add items before completing a sale.',
+      ));
+      return;
+    }
+    if (!_validateDiscount()) return;
+    if (_grandTotalCents <= 0) {
+      _showError(context.tr('Wadartu waa inay ka weyn tahay eber.',
+          'The total must be greater than zero.'));
+      return;
+    }
+    _paymentOpen = true;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => ValueListenableBuilder<int>(
+        valueListenable: _paymentRevision,
+        builder: (_, __, ___) => AnimatedBuilder(
+          animation: AppLanguage.instance,
+          builder: (_, __) => PosPaymentScreen(
+            subtotalCents: _subtotalCents,
+            discountCents: _discountCents,
+            totalCents: _grandTotalCents,
+            mode: _paymentMode,
+            customers: _customers,
+            customerId: _customerId,
+            splitTotalCents: _splitTotalCents,
+            loading: _loading,
+            locked: _outcomeUnknown,
+            onStartOver: _startOver,
+            referenceCtrl: _referenceCtrl,
+            reasonCtrl: _reason,
+            cashCtrl: _cashSplitCtrl,
+            bankCtrl: _bankSplitCtrl,
+            mobileCtrl: _mobileSplitCtrl,
+            onModeChanged: (mode) => _update(() {
+              _paymentMode = mode;
+              _resetPaymentFields();
+            }),
+            onCustomerChanged: (id) => _update(() => _customerId = id),
+            onAmountsChanged: () => _update(() {}),
+            onConfirm: _submit,
+          ),
+        ),
+      ),
+    ));
+    _paymentOpen = false;
+  }
+
   Future<void> _submit() async {
+    if (_loading) return;
+    final pending = _pendingAttempt;
+    if (_outcomeUnknown &&
+        pending != null &&
+        pending.operationKey == _operationKey) {
+      await _send(pending);
+      return;
+    }
     if (_cart.isEmpty) {
       _showError(context.tr(
         'Cart-ku wuu madhan yahay. Ku dar alaab ka hor intaadan iibka dhamaystirin.',
@@ -302,18 +441,7 @@ class _PosScreenState extends State<PosScreen> {
           'Enter a reason for the credit request (at least 3 characters).'));
       return;
     }
-    if (_discountCents < 0 ||
-        tryCentsFromText(_discountCtrl.text) == null &&
-            _discountCtrl.text.trim().isNotEmpty) {
-      _showError(context.tr('Dhimistu ma noqon karto tiro taban.',
-          'Discount cannot be negative.'));
-      return;
-    }
-    if (_discountCents >= _subtotalCents && _subtotalCents > 0) {
-      _showError(context.tr('Dhimistu waa inay ka yaraataa wadarta cart-ka.',
-          'Discount must be lower than the cart total.'));
-      return;
-    }
+    if (!_validateDiscount()) return;
 
     final payments = isCredit ? null : _buildPayments();
     if (!isCredit && payments == null) return;
@@ -324,28 +452,44 @@ class _PosScreenState extends State<PosScreen> {
       return;
     }
     _operationKey ??= newOperationKey(isCredit ? 'credit-request' : 'sale');
-    final items = _cart
-        .map((c) => {'product_id': c.product.id, 'quantity': c.quantity})
-        .toList();
-    final requestDiscount = centsAsDecimal(_discountCents);
-    await _checkoutStore.save(
+    await _send(CheckoutAttempt(
       operationKey: _operationKey!,
       kind: isCredit ? 'credit_request' : 'cash_sale',
-      items: items,
+      items: _cart
+          .map((c) => {'product_id': c.product.id, 'quantity': c.quantity})
+          .toList(),
       payments: payments ?? const [],
-      discount: requestDiscount,
+      discount: centsAsDecimal(_discountCents),
       customerId: _customerId,
       reason: _reason.text.trim().isEmpty ? null : _reason.text.trim(),
-    );
-    setState(() => _loading = true);
+    ));
+  }
+
+  Future<void> _send(CheckoutAttempt attempt) async {
+    final isCredit = attempt.kind == 'credit_request';
+    final wasUncertain = _outcomeUnknown;
+    // Set before the first await so a second tap cannot start a parallel submit.
+    _update(() => _loading = true);
     try {
+      if (!wasUncertain) {
+        await _checkoutStore.save(
+          operationKey: attempt.operationKey,
+          kind: attempt.kind,
+          items: attempt.items,
+          payments: attempt.payments,
+          discount: attempt.discount,
+          customerId: attempt.customerId,
+          reason: attempt.reason,
+        );
+        _pendingAttempt = attempt;
+      }
       if (isCredit) {
         await _salesRepo.requestCreditSale(
-          items: items,
-          customerId: _customerId!,
-          reason: _reason.text.trim(),
-          discount: requestDiscount,
-          idempotencyKey: _operationKey,
+          items: attempt.items,
+          customerId: attempt.customerId!,
+          reason: attempt.reason ?? '',
+          discount: attempt.discount,
+          idempotencyKey: attempt.operationKey,
         );
         if (!mounted) return;
         ScaffoldMessenger.of(context)
@@ -358,25 +502,36 @@ class _PosScreenState extends State<PosScreen> {
           ));
         _clearCart();
         await _load();
+        if (!mounted) return;
+        _closePayment();
       } else {
         final saleId = await _salesRepo.createCashSale(
-          items: items,
-          payments: payments!,
-          customerId: _customerId,
-          discount: requestDiscount,
-          idempotencyKey: _operationKey,
+          items: attempt.items,
+          payments: attempt.payments,
+          customerId: attempt.customerId,
+          discount: attempt.discount,
+          idempotencyKey: attempt.operationKey,
         );
         if (!mounted) return;
         _clearCart();
         await _load();
         if (!mounted) return;
+        _closePayment();
         await Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) =>
-              ReceiptScreen(saleId: saleId, profile: widget.profile),
+          builder: (_) => ReceiptScreen(
+            saleId: saleId,
+            profile: widget.profile,
+            repository: _salesRepo,
+            justCompleted: true,
+          ),
         ));
       }
     } catch (e) {
       if (mounted) {
+        // A refusal proves nothing was saved only for a first attempt. After an uncertain
+        // attempt, a later refusal (an expired session, say) says nothing about the original.
+        _outcomeUnknown = wasUncertain || mayHaveBeenSaved(e);
+        if (!_outcomeUnknown) _invalidatePendingOperation();
         _showError(friendlyError(
           e,
           fallback: context.tr(
@@ -386,16 +541,63 @@ class _PosScreenState extends State<PosScreen> {
         ));
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) _update(() => _loading = false);
     }
   }
 
   String _fmt(double v) =>
       v == v.truncateToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
 
+  bool _editLocked() {
+    if (!_outcomeUnknown) return false;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: Text(context.tr(
+          'Iibkii hore waxaa laga yaabaa in la keydiyay. Fur bixinta oo taabo "Mar kale isku day", ama dooro "Bilow mar kale".',
+          'The last sale may already be saved. Open payment and tap Retry, or choose Start over.',
+        )),
+        // The snackbar covers the Continue button, so it carries the way forward itself.
+        action: SnackBarAction(
+          label: context.tr('Fur bixinta', 'Open payment'),
+          onPressed: _openPayment,
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 6),
+      ));
+    return true;
+  }
+
+  Future<void> _startOver() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(context.tr('Bilow mar kale?', 'Start over?')),
+        content: Text(context.tr(
+          'Iibkii hore waxaa laga yaabaa in la keydiyay. Marka hore ka hubi Taariikhda Iibka. Haddii aad bilowdo, iibka waxaa laga yaabaa in laba jeer la diiwaangeliyo.',
+          'The last sale may already be saved. Check Sales history first. If you start over, the sale could be recorded twice.',
+        )),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(context.tr('Sii wad isku dayga', 'Keep retrying'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(context.tr('Bilow mar kale', 'Start over'))),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    _update(() {
+      _outcomeUnknown = false;
+      _invalidatePendingOperation();
+    });
+  }
+
   void _invalidatePendingOperation() {
     if (_operationKey == null) return;
     _operationKey = null;
+    _pendingAttempt = null;
     unawaited(_checkoutStore.clear());
   }
 
@@ -404,18 +606,44 @@ class _PosScreenState extends State<PosScreen> {
     if (!mounted || attempt == null) return;
     final productsById = {for (final product in _products) product.id: product};
     final restored = <CartLine>[];
+    var missing = 0;
     for (final item in attempt.items) {
       final product = productsById[item['product_id'] as String?];
       final quantity = (item['quantity'] as num?)?.toDouble();
-      if (product == null || quantity == null || quantity <= 0) return;
+      if (product == null || quantity == null || quantity <= 0) {
+        missing++;
+        continue;
+      }
       restored.add(CartLine(product, quantity));
     }
-    if (restored.isEmpty) return;
+    // Never drop an attempt that may be saved: Retry resends the stored request even if
+    // the cart can no longer show every line.
+    if (missing > 0) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(
+          content: Text(context.tr(
+            'Iibkii aan dhammaan qaar ka mid ah alaabtiisa hadda lama arko. Ka hubi Taariikhda Iibka ka hor intaadan bilaabin mar kale.',
+            'Some items from the unfinished sale are no longer listed. Check Sales history before you start over.',
+          )),
+          action: SnackBarAction(
+            label: context.tr('Bilow mar kale', 'Start over'),
+            onPressed: _startOver,
+          ),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 10),
+        ));
+    }
     setState(() {
       _cart
         ..clear()
         ..addAll(restored);
       _operationKey = attempt.operationKey;
+      _pendingAttempt = attempt;
+      _outcomeUnknown = true;
+      _referenceCtrl.text = attempt.payments.length == 1
+          ? (attempt.payments.single['reference_no'] as String? ?? '')
+          : '';
       _customerId = attempt.customerId;
       _reason.text = attempt.reason ?? '';
       _discountCtrl.text = attempt.discount;
@@ -441,7 +669,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   Future<void> _parkCart() async {
-    if (_cart.isEmpty) return;
+    if (_cart.isEmpty || _editLocked()) return;
     final labelCtrl = TextEditingController(
       text: _customers
               .where((c) => c.id == _customerId)
@@ -484,6 +712,7 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   Future<void> _resumeParkedCart() async {
+    if (_editLocked()) return;
     final carts = await _parkedCartStore.list();
     if (!mounted) return;
     if (carts.isEmpty) {
@@ -542,6 +771,17 @@ class _PosScreenState extends State<PosScreen> {
       ));
   }
 
+  double _inCartQuantity(Product p) {
+    for (final line in _cart) {
+      if (line.product.id == p.id) return line.quantity;
+    }
+    return 0;
+  }
+
+  String get _totalDetail => _discountCents > 0
+      ? '${context.tr('Subtotal', 'Subtotal')} ${moneyCents(_subtotalCents)} · ${context.tr('Dhimis', 'Discount')} − ${moneyCents(_discountCents)}'
+      : '';
+
   @override
   Widget build(BuildContext context) {
     if (_dataLoading) {
@@ -571,487 +811,313 @@ class _PosScreenState extends State<PosScreen> {
           final wide = constraints.maxWidth >= 700;
           if (wide) {
             return Row(children: [
-              Expanded(flex: 3, child: _buildProductsPanel()),
+              Expanded(flex: 3, child: _buildProductsPanel(compact: false)),
               Container(width: 1, color: Colors.black12),
-              Expanded(flex: 2, child: _buildCartPanel(compact: false)),
+              Expanded(flex: 2, child: _buildCartPanel()),
             ]);
           }
-          return DefaultTabController(
-            length: 2,
-            child: Column(children: [
-              Material(
-                color: Theme.of(context).colorScheme.surface,
-                child: TabBar(
-                  labelColor: Theme.of(context).colorScheme.primary,
-                  tabs: [
-                    Tab(
-                        icon: const Icon(Icons.inventory_2_outlined),
-                        text: context.tr('Alaab', 'Products')),
-                    Tab(
-                        icon: const Icon(Icons.shopping_cart_outlined),
-                        text:
-                            '${context.tr('Cart', 'Cart')} (${_cart.length})'),
-                  ],
-                ),
+          return Column(children: [
+            Material(
+              color: Theme.of(context).colorScheme.surface,
+              child: TabBar(
+                controller: _tabs,
+                labelColor: Theme.of(context).colorScheme.primary,
+                tabs: [
+                  Tab(
+                      icon: const Icon(Icons.inventory_2_outlined),
+                      text: context.tr('Alaab', 'Products')),
+                  Tab(
+                      icon: const Icon(Icons.shopping_cart_outlined),
+                      text: '${context.tr('Cart', 'Cart')} (${_cart.length})'),
+                ],
               ),
-              Expanded(
-                  child: TabBarView(children: [
-                _buildProductsPanel(),
-                _buildCartPanel(compact: true)
-              ])),
-            ]),
-          );
+            ),
+            Expanded(
+                child: TabBarView(controller: _tabs, children: [
+              _buildProductsPanel(compact: true),
+              _buildCartPanel(),
+            ])),
+          ]);
         }),
       ),
     );
   }
 
-  Widget _buildProductsPanel() {
+  Widget _buildProductsPanel({required bool compact}) {
+    final colors = context.appColors;
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
         child: TextField(
           controller: _searchCtrl,
           decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              hintText: context.tr('Raadi alaabta…', 'Search products…'),
-              isDense: true),
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: _searchCtrl.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: context.tr('Tirtir raadinta', 'Clear search'),
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(_searchCtrl.clear)),
+            hintText: context.tr('Raadi alaabta…', 'Search products…'),
+          ),
           onChanged: (_) => setState(() {}),
         ),
       ),
-      if (_categories.isNotEmpty) ...[
-        const SizedBox(height: 4),
+      if (_categories.isNotEmpty)
         SizedBox(
-          height: 34,
+          height: 52,
           child: ListView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             children: [
-              _CatChip(
-                  label: context.tr('Dhammaan', 'All'),
-                  selected: _selectedCategoryId == null,
-                  onTap: () => setState(() => _selectedCategoryId = null)),
-              for (final cat in _categories) ...[
-                const SizedBox(width: 6),
-                _CatChip(
-                  label: cat['name'] as String,
-                  selected: _selectedCategoryId == cat['id'],
-                  onTap: () =>
-                      setState(() => _selectedCategoryId = cat['id'] as String),
-                ),
-              ],
+              _categoryChip(context.tr('Dhammaan', 'All'),
+                  _selectedCategoryId == null, colors,
+                  () => setState(() => _selectedCategoryId = null)),
+              for (final cat in _categories)
+                _categoryChip(
+                    cat['name'] as String,
+                    _selectedCategoryId == cat['id'],
+                    colors,
+                    () => setState(
+                        () => _selectedCategoryId = cat['id'] as String)),
             ],
           ),
-        ),
-      ],
-      const SizedBox(height: 4),
+        )
+      else
+        const SizedBox(height: 8),
       Expanded(
         child: _visible.isEmpty
             ? Center(
-                child: Text(
-                    context.tr('Alaab lama helin.', 'No products found.'),
-                    style: const TextStyle(color: Colors.black38)))
-            : ListView.builder(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                itemCount: _visible.length,
-                itemBuilder: (context, i) {
-                  final p = _visible[i];
-                  final outOfStock = p.isOutOfStock;
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 6),
-                    child: ListTile(
-                      dense: true,
-                      title: Text(p.name,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                          overflow: TextOverflow.ellipsis),
-                      subtitle: Text(
-                          '${money(p.sellingPrice)}  •  ${_fmt(p.currentStock)} ${p.unit}',
-                          style: TextStyle(
-                              fontSize: 11,
-                              color: outOfStock
-                                  ? Colors.red.shade700
-                                  : p.isLowStock
-                                      ? Colors.orange.shade700
-                                      : null)),
-                      trailing: FilledButton.tonal(
-                        onPressed: outOfStock ? null : () => _addToCart(p),
-                        style: FilledButton.styleFrom(
-                            minimumSize: const Size(48, 40),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            textStyle: const TextStyle(fontSize: 20)),
-                        child:
-                            Text(outOfStock ? context.tr('Maqan', 'Out') : '+'),
-                      ),
-                    ),
-                  );
-                },
-              ),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.search_off, size: 48, color: Color(0xFF6B7890)),
+                const SizedBox(height: 8),
+                Text(context.tr('Alaab lama helin.', 'No products found.'),
+                    style: const TextStyle(color: Color(0xFF3F4F66), fontSize: 15)),
+              ]))
+            : LayoutBuilder(builder: (context, box) {
+                const maxCardWidth = 220.0;
+                const gap = 10.0;
+                final usable = box.maxWidth - 24;
+                final columns = (usable / maxCardWidth).ceil().clamp(1, 8);
+                final cardWidth = (usable - gap * (columns - 1)) / columns;
+                final scale = MediaQuery.textScalerOf(context).scale(1);
+                return GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: gap,
+                    crossAxisSpacing: gap,
+                    mainAxisExtent: cardWidth / 1.5 + 112 * scale,
+                  ),
+                  itemCount: _visible.length,
+                  itemBuilder: (context, i) {
+                    final p = _visible[i];
+                    return ProductGridCard(
+                      key: ValueKey('product-${p.id}'),
+                      product: p,
+                      inCart: _inCartQuantity(p),
+                      onAdd: () => _addToCart(p),
+                    );
+                  },
+                );
+              }),
       ),
+      if (compact && _cart.isNotEmpty) _buildCartSummaryBar(),
     ]);
   }
 
-  Widget _buildCartPanel({required bool compact}) {
-    final checkout = _buildCheckoutArea(compact: compact);
+  Widget _categoryChip(String label, bool selected, AppColors colors,
+          VoidCallback onTap) =>
+      Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          label: Text(label),
+          selected: selected,
+          onSelected: (_) => onTap(),
+          showCheckmark: false,
+          avatar: selected
+              ? const Icon(Icons.check, size: 18, color: AppTheme.navy)
+              : null,
+          selectedColor: colors.amber.container,
+          backgroundColor: Colors.white,
+          side: BorderSide(
+              color: selected ? AppTheme.navy : const Color(0xFFC3CAD6),
+              width: selected ? 2 : 1),
+          labelStyle: TextStyle(
+              fontSize: 14,
+              color: AppTheme.navy,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w500),
+        ),
+      );
+
+  Widget _buildCartSummaryBar() {
+    final amber = context.appColors.amber.main;
+    final label = context.tr('Eeg cart-ka', 'View cart');
+    return Semantics(
+      button: true,
+      label:
+          '$label, ${_cart.length}, ${moneyPlainCents(_grandTotalCents)} ETB',
+      child: ExcludeSemantics(
+        child: Material(
+          color: AppTheme.navy,
+          child: InkWell(
+            onTap: () => _tabs.animateTo(1),
+            child: SafeArea(
+              top: false,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 64),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Row(children: [
+                    Badge(
+                      label: Text('${_cart.length}'),
+                      backgroundColor: amber,
+                      textColor: AppTheme.navy,
+                      child: const Icon(Icons.shopping_cart_outlined, color: Colors.white, size: 26),
+                    ),
+                    const SizedBox(width: 14),
+                    Text(label,
+                        style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: EtbAmount(
+                          cents: _grandTotalCents,
+                          color: amber,
+                          amountSize: 24,
+                          alignment: Alignment.centerRight,
+                          unitColor: Colors.white),
+                    ),
+                    const Icon(Icons.chevron_right, color: Colors.white),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCartPanel() {
+    final amber = context.appColors.amber.main;
     return SafeArea(
       top: false,
-      child: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-          child: Row(children: [
-            Expanded(
-                child: Text(
-                    _cart.isEmpty
-                        ? context.tr('Cart', 'Cart')
-                        : '${context.tr('Cart', 'Cart')} (${_cart.length})',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.bold))),
-            if (_cart.isNotEmpty)
-              TextButton(
-                  onPressed: _clearCart,
-                  style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact),
-                  child: Text(context.tr('Nadiifi', 'Clear'),
-                      style: const TextStyle(fontSize: 12))),
-          ]),
-        ),
-        Expanded(
-          child: _cart.isEmpty
-              ? Center(
+      child: LayoutBuilder(builder: (context, box) {
+        return Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+            child: Row(children: [
+              Expanded(
                   child: Text(
-                      context.tr('Alaab ka dooro tab-ka Alaabta',
-                          'Add items from the Products tab'),
-                      textAlign: TextAlign.center,
-                      style:
-                          const TextStyle(color: Colors.black38, fontSize: 13)))
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-                  itemCount: _cart.length,
-                  itemBuilder: (context, i) => _CartItem(
-                    line: _cart[i],
-                    onIncrement: () => _increment(i),
-                    onDecrement: () => _decrement(i),
-                    onEditQty: () => _editQty(i),
-                    fmt: _fmt,
+                      _cart.isEmpty
+                          ? context.tr('Cart', 'Cart')
+                          : '${context.tr('Cart', 'Cart')} (${_cart.length})',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800, color: AppTheme.navy))),
+              if (_cart.isNotEmpty)
+                TextButton.icon(
+                    onPressed: () {
+                      if (!_editLocked()) _clearCart();
+                    },
+                    icon: const Icon(Icons.delete_sweep_outlined, size: 20),
+                    label: Text(context.tr('Nadiifi', 'Clear'))),
+            ]),
+          ),
+          Expanded(
+            child: _cart.isEmpty
+                ? Center(
+                    child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.shopping_cart_outlined, size: 56, color: Color(0xFF6B7890)),
+                      const SizedBox(height: 12),
+                      Text(
+                          context.tr('Alaab ka dooro tab-ka Alaabta',
+                              'Add items from the Products tab'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Color(0xFF3F4F66), fontSize: 15)),
+                    ]),
+                  ))
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                    itemCount: _cart.length,
+                    itemBuilder: (context, i) => CartLineTile(
+                      product: _cart[i].product,
+                      quantity: _cart[i].quantity,
+                      totalCents: _cart[i].totalCents,
+                      onIncrement: () => _increment(i),
+                      onDecrement: () => _decrement(i),
+                      onEditQuantity: () => _editQty(i),
+                    ),
                   ),
+          ),
+          if (_cart.isNotEmpty)
+            Material(
+              elevation: 8,
+              color: Colors.white,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: box.maxHeight * 0.7),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(children: [
+                          Expanded(
+                              child: Text(
+                                  context.tr('Dhimis (ikhtiyaari)', 'Discount (optional)'),
+                                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.navy))),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 150,
+                            child: Semantics(
+                              textField: true,
+                              label: context.tr('Dhimis ETB (ikhtiyaari)', 'Discount ETB (optional)'),
+                              child: TextField(
+                                controller: _discountCtrl,
+                                enabled: !_outcomeUnknown,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                textAlign: TextAlign.end,
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                                decoration: const InputDecoration(
+                                    hintText: '0.00',
+                                    suffixText: 'ETB',
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 14)),
+                                onChanged: (_) => setState(() {}),
+                              ),
+                            ),
+                          ),
+                        ]),
+                        const SizedBox(height: 10),
+                        EtbTotalBar(
+                          label: context.tr('Wadar', 'Total'),
+                          cents: _grandTotalCents,
+                          compact: true,
+                          detail: _discountCents > 0 ? _totalDetail : null,
+                        ),
+                        const SizedBox(height: 10),
+                        FilledButton.icon(
+                          onPressed: _openPayment,
+                          icon: const Icon(Icons.arrow_forward),
+                          label: Text(context.tr('Sii wad bixinta', 'Continue to payment')),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: amber,
+                            foregroundColor: AppTheme.navy,
+                            minimumSize: const Size.fromHeight(56),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                            textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 17, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ]),
                 ),
-        ),
-        Material(
-            elevation: compact ? 8 : 0,
-            color: Theme.of(context).scaffoldBackgroundColor,
-            child: checkout),
-      ]),
-    );
-  }
-
-  Widget _buildCheckoutArea({required bool compact}) {
-    final content = Padding(
-      padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-      child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_cart.isNotEmpty) ...[
-              const Divider(height: 12),
-              _TotalRow(
-                  label: context.tr('Subtotal', 'Subtotal'),
-                  value: moneyCents(_subtotalCents)),
-              if (_discountCents > 0)
-                _TotalRow(
-                    label: context.tr('Dhimis', 'Discount'),
-                    value: '− ${moneyCents(_discountCents)}',
-                    color: Colors.red.shade700),
-              _TotalRow(
-                  label: context.tr('Wadar', 'Total'),
-                  value: moneyCents(_grandTotalCents),
-                  bold: true,
-                  color: Theme.of(context).colorScheme.primary),
-              const SizedBox(height: 8),
-            ],
-            DropdownButtonFormField<String?>(
-              initialValue: _customerId,
-              isExpanded: true,
-              decoration: InputDecoration(
-                  labelText: context.tr('Macmiil', 'Customer'), isDense: true),
-              items: [
-                DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text(
-                        context.tr('Macmiil socod ah', 'Walk-in customer'),
-                        overflow: TextOverflow.ellipsis)),
-                ..._customers.map((c) => DropdownMenuItem(
-                    value: c.id,
-                    child: Text(c.name, overflow: TextOverflow.ellipsis))),
-              ],
-              onChanged: (v) => setState(() => _customerId = v),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: _paymentMode,
-              isExpanded: true,
-              decoration: InputDecoration(
-                  labelText: context.tr('Qaabka bixinta', 'Payment mode'),
-                  isDense: true),
-              items: [
-                DropdownMenuItem(
-                    value: 'cash', child: Text(context.tr('Caddaan', 'Cash'))),
-                DropdownMenuItem(
-                    value: 'bank',
-                    child: Text(context.tr('Bangiga', 'Bank transfer'))),
-                DropdownMenuItem(
-                    value: 'mobile_money',
-                    child: Text(
-                        context.tr('Lacagta dhijitaalka', 'Mobile money'))),
-                DropdownMenuItem(
-                    value: 'mixed',
-                    child: Text(context.tr('Isku dhafan', 'Mixed payment'))),
-                DropdownMenuItem(
-                    value: 'credit_request',
-                    child: Text(context.tr('Codsi deyn', 'Credit request'))),
-              ],
-              onChanged: (v) => setState(() {
-                _paymentMode = v ?? 'cash';
-                _resetPaymentFields();
-              }),
-            ),
-            if (_paymentMode == 'bank' || _paymentMode == 'mobile_money') ...[
-              const SizedBox(height: 8),
-              TextField(
-                controller: _referenceCtrl,
-                decoration: InputDecoration(
-                    labelText: context.tr('Reference / lambarka transaction-ka',
-                        'Reference / transaction no.'),
-                    isDense: true,
-                    prefixIcon: const Icon(Icons.tag_outlined, size: 18)),
-              ),
-            ],
-            if (_paymentMode == 'mixed') ...[
-              const SizedBox(height: 8),
-              Text(
-                  context.tr('Qaybi wadarta hababka bixinta',
-                      'Split the total across payment methods'),
-                  style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 6),
-              Row(children: [
-                Expanded(
-                    child: TextField(
-                        controller: _cashSplitCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration: InputDecoration(
-                            labelText: context.tr('Caddaan', 'Cash'),
-                            isDense: true),
-                        onChanged: (_) => setState(() {}))),
-                const SizedBox(width: 6),
-                Expanded(
-                    child: TextField(
-                        controller: _bankSplitCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration: InputDecoration(
-                            labelText: context.tr('Bangiga', 'Bank'),
-                            isDense: true),
-                        onChanged: (_) => setState(() {}))),
-                const SizedBox(width: 6),
-                Expanded(
-                    child: TextField(
-                        controller: _mobileSplitCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration: InputDecoration(
-                            labelText: context.tr('Dhijitaal', 'Mobile'),
-                            isDense: true),
-                        onChanged: (_) => setState(() {}))),
-              ]),
-              const SizedBox(height: 4),
-              Text(
-                  '${context.tr('Qaybaha', 'Splits')}: ${moneyCents(_splitTotalCents)} / ${moneyCents(_grandTotalCents)}',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                      fontSize: 11,
-                      color: _splitTotalCents == _grandTotalCents
-                          ? Colors.green.shade700
-                          : Colors.orange.shade700)),
-            ],
-            if (_paymentMode == 'credit_request') ...[
-              const SizedBox(height: 8),
-              TextField(
-                  controller: _reason,
-                  decoration: InputDecoration(
-                      labelText:
-                          context.tr('Sababta deynta *', 'Reason for credit *'),
-                      isDense: true)),
-            ],
-            const SizedBox(height: 8),
-            TextField(
-              controller: _discountCtrl,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                  labelText: context.tr(
-                      'Dhimis ETB (ikhtiyaari)', 'Discount ETB (optional)'),
-                  isDense: true,
-                  prefixIcon: const Icon(Icons.discount_outlined, size: 18)),
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 10),
-            FilledButton.icon(
-              onPressed: (_loading || _cart.isEmpty) ? null : _submit,
-              icon: _loading
-                  ? const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.check, size: 18),
-              label: Text(
-                _paymentMode == 'credit_request'
-                    ? context.tr('U dir Ansixin', 'Send for Approval')
-                    : '${context.tr('Dhammee', 'Complete')}  ${moneyCents(_grandTotalCents)}',
-                style: const TextStyle(fontSize: 13),
-                overflow: TextOverflow.ellipsis,
               ),
             ),
-          ]),
-    );
-    if (!compact) return content;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 430),
-      child: SingleChildScrollView(
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: content,
-      ),
-    );
-  }
-}
-
-class _CartItem extends StatelessWidget {
-  const _CartItem(
-      {required this.line,
-      required this.onIncrement,
-      required this.onDecrement,
-      required this.onEditQty,
-      required this.fmt});
-  final CartLine line;
-  final VoidCallback onIncrement;
-  final VoidCallback onDecrement;
-  final VoidCallback onEditQty;
-  final String Function(double) fmt;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(
-                child: Text(line.product.name,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600, fontSize: 13),
-                    overflow: TextOverflow.ellipsis)),
-            Text(moneyCents(line.totalCents),
-                style:
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-          ]),
-          Row(children: [
-            InkWell(
-                onTap: onDecrement,
-                borderRadius: BorderRadius.circular(12),
-                child: const Padding(
-                    padding: EdgeInsets.all(14),
-                    child: Icon(Icons.remove_circle_outline, size: 20))),
-            GestureDetector(
-                onTap: onEditQty,
-                child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                        border: Border.all(color: Colors.black26),
-                        borderRadius: BorderRadius.circular(6)),
-                    child: Text('${fmt(line.quantity)} ${line.product.unit}',
-                        style: const TextStyle(fontSize: 12)))),
-            InkWell(
-                onTap: onIncrement,
-                borderRadius: BorderRadius.circular(12),
-                child: const Padding(
-                    padding: EdgeInsets.all(14),
-                    child: Icon(Icons.add_circle_outline, size: 20))),
-            const Spacer(),
-            Text('× ${money(line.product.sellingPrice)}',
-                style: const TextStyle(fontSize: 11, color: Colors.black45)),
-          ]),
-        ]),
-      ),
-    );
-  }
-}
-
-class _TotalRow extends StatelessWidget {
-  const _TotalRow(
-      {required this.label,
-      required this.value,
-      this.bold = false,
-      this.color});
-  final String label;
-  final String value;
-  final bool bold;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 1),
-        child:
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Text(label,
-              style: TextStyle(
-                  fontSize: bold ? 13 : 12,
-                  fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-                  color: color ?? Colors.black54)),
-          Flexible(
-              child: Text(value,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                      fontSize: bold ? 13 : 12,
-                      fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-                      color: color ?? Colors.black54),
-                  overflow: TextOverflow.ellipsis)),
-        ]),
-      );
-}
-
-class _CatChip extends StatelessWidget {
-  const _CatChip(
-      {required this.label, required this.selected, required this.onTap});
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = Theme.of(context).colorScheme.primary;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected
-              ? c.withValues(alpha: 0.15)
-              : Colors.grey.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: selected ? c : Colors.grey.shade300),
-        ),
-        child: Text(label,
-            style: TextStyle(
-                fontSize: 11,
-                fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                color: selected ? c : Colors.black54)),
-      ),
+        ]);
+      }),
     );
   }
 }

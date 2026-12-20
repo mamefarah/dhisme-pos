@@ -15,6 +15,7 @@ class Product {
     required this.minimumStock,
     required this.isActive,
     this.notes,
+    this.imageUrl,
   });
 
   final String id;
@@ -32,9 +33,12 @@ class Product {
   final double minimumStock;
   final bool isActive;
   final String? notes;
+  final String? imageUrl;
 
   bool get isLowStock => currentStock > 0 && currentStock <= minimumStock;
   bool get isOutOfStock => currentStock <= 0;
+  /// Same rule as `low_stock_items` in dashboard_stats, so the dashboard count matches this list.
+  bool get needsRestock => currentStock <= minimumStock;
 
   factory Product.fromMap(Map<String, dynamic> map) {
     final cat = map['categories'] as Map<String, dynamic>?;
@@ -54,6 +58,7 @@ class Product {
       minimumStock: (map['minimum_stock'] as num).toDouble(),
       isActive: map['is_active'] as bool,
       notes: map['notes'] as String?,
+      imageUrl: map['image_url'] as String?,
     );
   }
 }

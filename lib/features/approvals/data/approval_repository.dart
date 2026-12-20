@@ -1,6 +1,11 @@
 import '../../../core/services/supabase_service.dart';
 
 class ApprovalRepository {
+  Future<int> pendingCount() async {
+    final rows = await sb.from('approval_requests').select('id').eq('status', 'pending') as List;
+    return rows.length;
+  }
+
   Future<List<Map<String, dynamic>>> allApprovals({String? status}) async {
     // Load approval rows first. Do not embed sales here because
     // approval_requests.reference_id is a generic UUID reference, not always a

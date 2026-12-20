@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../../core/i18n/app_language.dart';
+import '../../approvals/screens/approvals_screen.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../auth/models/app_profile.dart';
+import '../../cash_closing/screens/owner_cash_closings_screen.dart';
 import '../../employees/screens/employees_screen.dart';
 import '../../expenses/screens/expenses_screen.dart';
 import '../../guides/screens/guides_screen.dart';
@@ -10,15 +12,18 @@ import '../../reports/screens/reports_screen.dart';
 import 'store_settings_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.profile});
+  const SettingsScreen({super.key, required this.profile, this.pendingApprovals = 0, this.onApprovalsChanged});
   final AppProfile profile;
+  /// Owner only: shown on the Approvals entry, which this screen hosts for the owner's "More" tab.
+  final int pendingApprovals;
+  final VoidCallback? onApprovalsChanged;
 
   @override
   Widget build(BuildContext context) {
     final repo = AuthRepository();
     final userId = repo.currentUserId ?? '';
     return Scaffold(
-      appBar: AppBar(title: Text(context.tr('Dejinta', 'Settings'))),
+      appBar: AppBar(title: Text(profile.canDecideApprovals ? context.tr('Kale', 'More') : context.tr('Dejinta', 'Settings'))),
       body: AnimatedBuilder(
         animation: AppLanguage.instance,
         builder: (context, _) => ListView(
@@ -32,6 +37,37 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
+            if (profile.canDecideApprovals) ...[
+              Card(
+                child: ListTile(
+                  leading: Badge(
+                    isLabelVisible: pendingApprovals > 0,
+                    label: Text('$pendingApprovals'),
+                    child: const Icon(Icons.approval_outlined),
+                  ),
+                  title: Text(context.tr('Oggolaanshaha', 'Approvals')),
+                  subtitle: Text(pendingApprovals > 0
+                      ? context.tr('$pendingApprovals codsi deyn ayaa sugaya go\'aankaaga', '$pendingApprovals credit requests waiting for you')
+                      : context.tr('Codsiyada deynta ee iibiyayaasha', 'Credit requests from sellers')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ApprovalsScreen(profile: profile)));
+                    onApprovalsChanged?.call();
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.payments_outlined),
+                  title: Text(context.tr('Xiritaanka Lacagta', 'Cash Closings')),
+                  subtitle: Text(context.tr('Hubi lacagta maalinlaha ah ee shaqaalaha', 'Review each team member\'s daily cash')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => OwnerCashClosingsScreen(profile: profile))),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             Card(
               child: SwitchListTile(
                 secondary: const Icon(Icons.language_outlined),

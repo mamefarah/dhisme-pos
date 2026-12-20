@@ -6,6 +6,7 @@ import '../../../core/utils/money.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../auth/models/app_profile.dart';
 import '../data/sales_repository.dart';
+import 'pos_screen.dart';
 import 'receipt_screen.dart';
 
 enum _DateFilter { today, thisWeek, thisMonth, all }
@@ -93,6 +94,20 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
           title: Text(context.tr('Taariikhda Iibka', 'Sales History')),
           actions: [IconButton(onPressed: _reload, icon: const Icon(Icons.refresh), tooltip: context.tr('Cusboonaysii', 'Refresh'))],
         ),
+        floatingActionButton: widget.profile.isOwner
+            ? FloatingActionButton.extended(
+                onPressed: () async {
+                  await Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => PosScreen(profile: widget.profile),
+                    ),
+                  );
+                  if (mounted) _reload();
+                },
+                icon: const Icon(Icons.point_of_sale_outlined),
+                label: Text(context.tr('Iib cusub', 'New sale')),
+              )
+            : null,
         body: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
@@ -161,7 +176,9 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                     child: RefreshIndicator(
                       onRefresh: () async => _reload(),
                       child: ListView.builder(
-                        padding: const EdgeInsets.all(12),
+                        padding: EdgeInsets.fromLTRB(
+                          12, 12, 12, widget.profile.isOwner ? 88 : 12,
+                        ),
                         itemCount: filtered.length,
                         itemBuilder: (context, i) => _SaleTile(sale: filtered[i], profile: widget.profile),
                       ),
