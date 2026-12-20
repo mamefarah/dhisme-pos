@@ -83,7 +83,18 @@ The app handles both choices: with confirmation on, it shows "Check Your Email" 
    Leave **Redirect URLs** empty; the app doesn't use them.
 3. **Authentication** → **Emails** (templates): optionally edit the "Confirm signup" text to say "After confirming, return to the Dukaan Dhisme app and sign in."
 
-**4.3 Do not change**
+**4.3 Confirm the hosted database has the migrations this RC needs (read-only)**
+1. **SQL Editor** → New query → paste and **Run**. This only reads; it changes nothing:
+   ```sql
+   select version, name from supabase_migrations.schema_migrations order by version desc limit 6;
+   ```
+2. Expected: rows named `041_owner_reports_and_workflows`, `040_transaction_correctness`, `039_super_admin_and_usernames`. The RC depends on 039–041.
+3. `042_bind_operation_requests` is **optional** for this RC. It keeps the same function signatures and adds the
+   "retry with a changed cart/split is refused" guard. It is not on `main` yet; deploy it only with explicit approval
+   (`supabase db push`, or paste the file into SQL Editor) after taking a backup.
+4. If 041 or earlier is missing, stop and do not distribute the RC. Report what the query returned.
+
+**4.4 Do not change**
 - Do not enable other providers (Google, magic link, phone). The app supports email + password only.
 - Do not rotate the anon/publishable key without updating the `SUPABASE_ANON_KEY` GitHub secret and rebuilding.
 - Do not run any SQL from this guide against production. No migration is part of this RC.
