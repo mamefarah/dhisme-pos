@@ -31,7 +31,11 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
     _future = _repo.listPurchases();
   }
 
-  void _reload() => setState(() => _future = _repo.listPurchases());
+  void _reload() {
+    setState(() {
+      _future = _repo.listPurchases();
+    });
+  }
 
   Future<void> _record() async {
     final changed = await Navigator.of(context).push<bool>(

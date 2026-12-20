@@ -48,7 +48,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   // The whole catalogue is already loaded, so search filters locally instead of refetching per keystroke.
-  void _reload() => setState(() => _future = _repo.listProducts());
+  void _reload() {
+    setState(() {
+      _future = _repo.listProducts();
+    });
+  }
 
   Future<void> _addProduct() async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductFormScreen(profile: widget.profile)));

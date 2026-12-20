@@ -5,6 +5,9 @@ import 'package:dhisme_pos/core/i18n/app_language.dart';
 import 'package:dhisme_pos/core/theme/app_theme.dart';
 import 'package:dhisme_pos/features/auth/screens/startup_screen.dart';
 import 'package:dhisme_pos/features/dashboard/screens/dashboard_screen.dart';
+import 'package:dhisme_pos/features/cash_closing/data/cash_closing_repository.dart';
+import 'package:dhisme_pos/features/cash_closing/screens/owner_cash_closings_screen.dart';
+import 'package:dhisme_pos/features/cash_closing/screens/submit_cash_closing_screen.dart';
 import 'package:dhisme_pos/features/customers/models/customer.dart';
 import 'package:dhisme_pos/features/customers/screens/customers_screen.dart';
 import 'package:dhisme_pos/features/products/screens/products_screen.dart';
@@ -232,4 +235,43 @@ void main() {
       await savePng(tester, key, '$_out/batch2/30_customers_$lang.png');
     }, skip: skip != null);
   }
+
+  for (final lang in ['en', 'so']) {
+    testWidgets('after: cash closing submit and review ($lang)', (tester) async {
+      await AppLanguage.instance.setLanguage(lang);
+      final key = GlobalKey();
+      await pumpPhone(tester, _app(SubmitCashClosingScreen(profile: demoSeller, repository: _PreviewClosings())), boundaryKey: key);
+      await tester.enterText(find.byType(TextFormField).first, '5400');
+      await tester.pumpAndSettle();
+      await savePng(tester, key, '$_out/batch2/40_cash_submit_$lang.png');
+      await pumpPhone(tester, _app(OwnerCashClosingsScreen(profile: demoOwner, repository: _PreviewClosings())), boundaryKey: key);
+      await savePng(tester, key, '$_out/batch2/41_cash_review_$lang.png');
+    }, skip: skip != null);
+  }
+}
+
+class _PreviewClosings extends CashClosingRepository {
+  @override
+  Future<Map<String, dynamic>?> todayClosing() async => null;
+
+  @override
+  Future<Map<String, double>> todayStats() async =>
+      {'cash': 5423.20, 'bank': 3300, 'mobile_money': 2099.75, 'credit': 0};
+
+  @override
+  Future<List<Map<String, dynamic>>> listClosings({String? status}) async => [
+        {
+          'id': 'cl-1',
+          'status': 'submitted',
+          'closing_date': '2026-12-20',
+          'created_at': '2026-12-20T18:40:00',
+          'expected_cash': 5423.20,
+          'actual_cash': 5400.00,
+          'cash_difference': -23.20,
+          'bank_total': 3300.0,
+          'mobile_money_total': 2099.75,
+          'notes': 'Gave 23.20 change from my own pocket',
+          'profiles': {'full_name': 'Abdi Warsame'},
+        },
+      ].where((r) => status == null || r['status'] == status).toList();
 }

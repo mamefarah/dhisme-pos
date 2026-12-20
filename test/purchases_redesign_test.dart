@@ -54,6 +54,15 @@ void main() {
       expect(find.byType(FloatingActionButton), findsNothing, reason: 'one clear action when the list is empty');
     });
 
+    testWidgets('Refresh reloads without a debug assertion', (tester) async {
+      configurePhone(tester);
+      await tester.pumpWidget(_app(PurchasesScreen(profile: demoOwner, repository: FakePurchaseRepository(demoPurchases))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('seller sees no record button on an empty list', (tester) async {
       configurePhone(tester);
       await tester.pumpWidget(_app(PurchasesScreen(profile: demoSeller, repository: FakePurchaseRepository(const []))));
