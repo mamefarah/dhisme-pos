@@ -261,6 +261,8 @@ class _SplitField extends StatelessWidget {
         enabled: enabled,
         textInputAction: action,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        // Room below the field so the split status under Mobile scrolls into view too.
+        scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 72),
         textAlign: TextAlign.end,
         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         decoration: InputDecoration(

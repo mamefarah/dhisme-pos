@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:dhisme_pos/core/widgets/status_chip.dart';
 import 'package:dhisme_pos/core/i18n/app_language.dart';
 import 'package:dhisme_pos/core/theme/app_theme.dart';
 import 'package:dhisme_pos/core/utils/errors.dart';
@@ -613,6 +614,14 @@ void main() {
           await tester.pumpAndSettle();
           expect(focused(labels[2]), isTrue, reason: 'Next from ${labels[1]} must reach ${labels[2]}, not Complete');
           expect(field(labels[2]).hitTestable(), findsOneWidget, reason: '${labels[2]} is scrolled into view');
+          final mobileTop = tester.getRect(field(labels[2])).top;
+          final status = find.byType(StatusChip, skipOffstage: false).evaluate()
+              .map((e) => tester.getRect(find.byWidget(e.widget, skipOffstage: false)))
+              .where((r) => r.top > mobileTop)
+              .toList();
+          expect(status, hasLength(1), reason: 'one split status chip under ${labels[2]}');
+          expect(status.single.bottom, lessThanOrEqualTo(bar.top),
+              reason: 'the split status under ${labels[2]} must not hide behind Complete');
           tester.testTextInput.enterText('2000');
           await tester.testTextInput.receiveAction(TextInputAction.done);
           await tester.pumpAndSettle();

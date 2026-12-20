@@ -31,7 +31,7 @@ class _CustomerStatementScreenState extends State<CustomerStatementScreen> {
 
   @override
   void initState() { super.initState(); _reload(); }
-  void _reload() => setState(() => _future = _repo.customerStatement(customerId: widget.customer.id));
+  void _reload() => setState(() { _future = _repo.customerStatement(customerId: widget.customer.id); });
 
   List<Map<String, dynamic>> _list(Map<String, dynamic> data, String key) => List<Map<String, dynamic>>.from((data[key] as List?) ?? const []);
 

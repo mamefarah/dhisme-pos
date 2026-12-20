@@ -22,7 +22,7 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
 
   @override
   void initState() { super.initState(); _future = _repo.listEmployees(); }
-  void _reload() => setState(() => _future = _repo.listEmployees());
+  void _reload() => setState(() { _future = _repo.listEmployees(); });
 
   @override
   Widget build(BuildContext context) {

@@ -20,7 +20,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
 
   @override
   void initState() { super.initState(); _reload(); }
-  void _reload() => setState(() => _future = _repo.listCategories());
+  void _reload() => setState(() { _future = _repo.listCategories(); });
 
   Future<void> _addCategory() async {
     final name = await _showNameDialog(title: context.tr('Ku dar Qayb', 'Add Category'));
