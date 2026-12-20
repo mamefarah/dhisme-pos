@@ -165,6 +165,20 @@ jobs:
             exit 1
           }
 
+          # Installed copies only accept updates signed by the same key, so a
+          # build signed with any other keystore must never be published.
+          EXPECTED_CERT_SHA256="28ba2c36a33778d6288f6a8b5d49da06fa74eb79ee5922fd2bafb88548c27009"
+          ACTUAL_CERT_SHA256="$(printf '%s\n' "$CERT_INFO" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ' :' | tr 'A-F' 'a-f')"
+          if [ "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::APK is not signed with the Dukaan Dhisme release certificate (expected SHA-256 ${EXPECTED_CERT_SHA256}, got ${ACTUAL_CERT_SHA256:-none})."
+            exit 1
+          fi
+          AAB_CERT_SHA256="$(keytool -printcert -jarfile "$AAB" | sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | tr -d ' :' | tr 'A-F' 'a-f')"
+          if [ "$AAB_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::AAB is not signed with the Dukaan Dhisme release certificate (got ${AAB_CERT_SHA256:-none})."
+            exit 1
+          fi
+
       - name: Create release manifest
         run: |
           set -euo pipefail
