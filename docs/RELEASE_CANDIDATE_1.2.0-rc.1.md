@@ -110,6 +110,7 @@ Use the signed APK from section 3 on the actual pilot phones. Record phone model
 - [ ] Install `dukaan-dhisme-pos.apk` (allow "Install unknown apps" for the file manager or browser used).
 - [ ] App icon and name look right. The splash shows the logo with no jump into the first screen.
 - [ ] Android Settings → Apps → Dukaan Dhisme → App details shows version 1.2.0-rc.1 (the app itself has no About screen).
+- [ ] Close the app fully, then open it: the sign-in screen (or dashboard, if signed in) appears within about 3 seconds. Note the phone model if it is slower.
 - [ ] With Wi-Fi/data off, the app opens and shows a friendly "no connection" message, not a crash.
 
 **Accounts and roles**
