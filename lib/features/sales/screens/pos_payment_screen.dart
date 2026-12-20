@@ -153,11 +153,18 @@ class PosPaymentScreen extends StatelessWidget {
                 Text(context.tr('Qaybi wadarta hababka bixinta', 'Split the total across payment methods'),
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.navy)),
                 const SizedBox(height: 8),
-                _SplitField(controller: cashCtrl, label: context.tr('Caddaan', 'Cash'), icon: Icons.payments_outlined, enabled: !locked, onChanged: onAmountsChanged, action: TextInputAction.next),
-                const SizedBox(height: 8),
-                _SplitField(controller: bankCtrl, label: context.tr('Bangiga', 'Bank'), icon: Icons.account_balance_outlined, enabled: !locked, onChanged: onAmountsChanged, action: TextInputAction.next),
-                const SizedBox(height: 8),
-                _SplitField(controller: mobileCtrl, label: context.tr('Dhijitaal', 'Mobile'), icon: Icons.phone_android, enabled: !locked, onChanged: onAmountsChanged, action: TextInputAction.done),
+                // With the keypad open the Complete button sits level with the last field, and
+                // reading-order traversal sent Next to the button. Keep Next in widget order.
+                FocusTraversalGroup(
+                  policy: WidgetOrderTraversalPolicy(),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _SplitField(controller: cashCtrl, label: context.tr('Caddaan', 'Cash'), icon: Icons.payments_outlined, enabled: !locked, onChanged: onAmountsChanged, action: TextInputAction.next),
+                    const SizedBox(height: 8),
+                    _SplitField(controller: bankCtrl, label: context.tr('Bangiga', 'Bank'), icon: Icons.account_balance_outlined, enabled: !locked, onChanged: onAmountsChanged, action: TextInputAction.next),
+                    const SizedBox(height: 8),
+                    _SplitField(controller: mobileCtrl, label: context.tr('Dhijitaal', 'Mobile'), icon: Icons.phone_android, enabled: !locked, onChanged: onAmountsChanged, action: TextInputAction.done),
+                  ]),
+                ),
                 const SizedBox(height: 10),
                 _SplitStatus(totalCents: totalCents, splitCents: splitTotalCents),
               ],

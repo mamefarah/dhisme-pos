@@ -563,6 +563,64 @@ void main() {
           expect(sales.cashSaleCalls, hasLength(1));
           expect((sales.cashSaleCalls.single['payments'] as List), hasLength(3));
         });
+
+        testWidgets('the keyboard Next key walks Cash, Bank, Mobile in order ($lang, ${height.toInt()}dp)', (tester) async {
+          await AppLanguage.instance.setLanguage(lang);
+          final so = lang == 'so';
+          configurePhone(tester);
+          tester.view.physicalSize = Size(phoneWidth * phoneRatio, height * phoneRatio);
+          final sales = FakeSalesRepository(sale: demoSale(), store: demoStore);
+          await tester.pumpWidget(_app(_pos(sales)));
+          await tester.pumpAndSettle();
+          final cement = find.byKey(const ValueKey('product-p-cement'));
+          await tester.tap(cement);
+          await tester.tap(cement);
+          await tester.pump();
+          await tester.tap(find.textContaining('(1)').last);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(so ? 'Sii wad bixinta' : 'Continue to payment'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(so ? 'Isku dhafan' : 'Mixed payment'));
+          await tester.pumpAndSettle();
+          await setKeyboard(tester, open: true);
+
+          final labels = so ? ['Caddaan', 'Bangiga', 'Dhijitaal'] : ['Cash', 'Bank', 'Mobile'];
+          Finder field(String label) =>
+              find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == label);
+          bool focused(String label) =>
+              tester.widget<EditableText>(find.descendant(of: field(label), matching: find.byType(EditableText)))
+                  .focusNode
+                  .hasFocus;
+
+          await tester.scrollUntilVisible(field(labels[0]), 80, scrollable: _paymentList());
+          await tester.showKeyboard(field(labels[0]));
+          await tester.pumpAndSettle();
+          expect(focused(labels[0]), isTrue);
+          tester.testTextInput.enterText('1000');
+          await tester.testTextInput.receiveAction(TextInputAction.next);
+          await tester.pumpAndSettle();
+          expect(focused(labels[1]), isTrue, reason: 'Next from ${labels[0]} must reach ${labels[1]}');
+          tester.testTextInput.enterText('700');
+          // Reproduce the Android layout: only a sliver of the last field shows above the
+          // Complete bar, so the field and the button share a reading-order row.
+          final bar = tester.getRect(find.ancestor(
+              of: find.textContaining(so ? 'Dhammee' : 'Complete'), matching: find.byType(Material)).first);
+          final list = tester.state<ScrollableState>(_paymentList()).position;
+          list.jumpTo(list.pixels + tester.getRect(field(labels[2])).top - (bar.top - 15));
+          await tester.pumpAndSettle();
+          expect(focused(labels[1]), isTrue);
+          await tester.testTextInput.receiveAction(TextInputAction.next);
+          await tester.pumpAndSettle();
+          expect(focused(labels[2]), isTrue, reason: 'Next from ${labels[1]} must reach ${labels[2]}, not Complete');
+          expect(field(labels[2]).hitTestable(), findsOneWidget, reason: '${labels[2]} is scrolled into view');
+          tester.testTextInput.enterText('2000');
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+          await tester.pumpAndSettle();
+          await tester.tap(find.textContaining(so ? 'Dhammee' : 'Complete').hitTestable());
+          await tester.pumpAndSettle();
+          expect((sales.cashSaleCalls.single['payments'] as List).map((p) => (p as Map)['amount']),
+              ['1000.00', '700.00', '2000.00']);
+        });
       }
     }
   });
