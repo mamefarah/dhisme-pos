@@ -41,5 +41,18 @@ void main() {
         PasswordPolicyIssue.missingSymbol,
       );
     });
+
+    test('only counts symbols Supabase Auth accepts, so the server never rejects a password the app allowed', () {
+      for (final symbol in ['#', '!', '@', r'$', '%', '^', '&', '*', '(', ')', '_', '+', '-', '=', '[', ']', '{', '}', ';', "'", r'\', ':', '"', '|', '<', '>', '?', ',', '.', '/', '`', '~']) {
+        expect(PasswordPolicy.validate('DhismePilot2026$symbol'), isNull, reason: symbol);
+      }
+      for (final notASymbol in [' ', '€', 'é', '£']) {
+        expect(
+          PasswordPolicy.validate('DhismePilot2026$notASymbol'),
+          PasswordPolicyIssue.missingSymbol,
+          reason: 'U+${notASymbol.codeUnitAt(0).toRadixString(16)}',
+        );
+      }
+    });
   });
 }
