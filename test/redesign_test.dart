@@ -205,7 +205,7 @@ void main() {
     testWidgets('a database rejection does not lock the sale', (tester) async {
       configurePhone(tester);
       final sales = FakeSalesRepository(sale: demoSale(), store: demoStore)
-        ..failNextCashSaleWith = const PostgrestException(message: 'Insufficient stock for Portland Cement');
+        ..failNextCashSaleWith = const PostgrestException(message: 'Insufficient stock for Portland Cement', code: 'P0001');
       await tester.pumpWidget(_app(_pos(sales)));
       await tester.pumpAndSettle();
       await _addCementTwiceAndOpenPayment(tester);
@@ -214,6 +214,50 @@ void main() {
       expect(find.textContaining('Not enough stock'), findsOneWidget);
       expect(find.textContaining('Complete ·'), findsOneWidget);
       expect(find.textContaining('may already be saved'), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('dhisme.pending_checkout_attempt.v1'), isNull,
+          reason: 'a refused sale must not come back as "may be saved" after a restart');
+      await tester.tap(find.textContaining('Complete ·'));
+      await tester.pumpAndSettle();
+      expect(sales.cashSaleCalls, hasLength(2));
+      expect(sales.cashSaleCalls[1]['idempotency_key'], isNot(sales.cashSaleCalls[0]['idempotency_key']));
+    });
+
+    testWidgets('a gateway error page after Complete locks the sale', (tester) async {
+      configurePhone(tester);
+      final sales = FakeSalesRepository(sale: demoSale(), store: demoStore)
+        ..failNextCashSaleWith = const PostgrestException(
+            message: '<html><body>504 Gateway Time-out</body></html>', code: '504');
+      await tester.pumpWidget(_app(_pos(sales)));
+      await tester.pumpAndSettle();
+      await _addCementTwiceAndOpenPayment(tester);
+      await tester.tap(find.textContaining('Complete'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('may already be saved'), findsWidgets);
+      expect(find.textContaining('Retry ·'), findsOneWidget);
+    });
+
+    testWidgets('a refusal while retrying an uncertain sale keeps it locked to the same key', (tester) async {
+      configurePhone(tester);
+      final sales = FakeSalesRepository(sale: demoSale(), store: demoStore)
+        ..cashSaleFailures.addAll([
+          Exception('TimeoutException after 0:00:30'),
+          const PostgrestException(message: 'JWT expired', code: 'PGRST301'),
+        ]);
+      await tester.pumpWidget(_app(_pos(sales)));
+      await tester.pumpAndSettle();
+      await _addCementTwiceAndOpenPayment(tester);
+      await tester.tap(find.textContaining('Complete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Retry ·'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Retry ·'), findsOneWidget,
+          reason: 'an expired session says nothing about whether the first attempt was saved');
+      await tester.tap(find.textContaining('Retry ·'));
+      await tester.pumpAndSettle();
+      expect(sales.cashSaleCalls, hasLength(3));
+      expect(sales.cashSaleCalls.map((c) => c['idempotency_key']).toSet(), hasLength(1));
+      expect(find.text('Sale completed'), findsOneWidget);
     });
 
     testWidgets('start over asks first, then unlocks with a new operation key', (tester) async {
@@ -305,6 +349,73 @@ void main() {
       await tester.pumpAndSettle();
       expect(sales.cashSaleCalls.single['idempotency_key'], 'sale-restored-0001');
     });
+
+    testWidgets('a restored bank sale is resent exactly as stored, reference included', (tester) async {
+      final stored = {
+        'operation_key': 'sale-restored-bank-0002',
+        'kind': 'cash_sale',
+        'items': [
+          {'product_id': 'p-cement', 'quantity': 2.0}
+        ],
+        // Stored when the price was lower: the retry must not recompute it.
+        'payments': [
+          {'payment_method': 'bank', 'amount': '3650.00', 'reference_no': 'CBE-778812'}
+        ],
+        'discount': '50.00',
+        'customer_id': null,
+        'reason': null,
+      };
+      SharedPreferences.setMockInitialValues({'dhisme.pending_checkout_attempt.v1': jsonEncode(stored)});
+      configurePhone(tester);
+      final sales = FakeSalesRepository(sale: demoSale(), store: demoStore);
+      await tester.pumpWidget(_app(_pos(sales)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Cart (1)').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Continue to payment'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Retry ·'));
+      await tester.pumpAndSettle();
+      final call = sales.cashSaleCalls.single;
+      expect(call['idempotency_key'], 'sale-restored-bank-0002');
+      expect(call['payments'], stored['payments']);
+      expect(call['items'], stored['items']);
+      expect(call['discount'], '50.00');
+    });
+
+    testWidgets('a restored sale with a product no longer listed stays locked and resends every line', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'dhisme.pending_checkout_attempt.v1': jsonEncode({
+          'operation_key': 'sale-restored-missing-0003',
+          'kind': 'cash_sale',
+          'items': [
+            {'product_id': 'p-cement', 'quantity': 1.0},
+            {'product_id': 'p-discontinued', 'quantity': 3.0},
+          ],
+          'payments': [
+            {'payment_method': 'cash', 'amount': '2000.00', 'reference_no': null}
+          ],
+          'discount': '0.00',
+          'customer_id': null,
+          'reason': null,
+        }),
+      });
+      configurePhone(tester);
+      final sales = FakeSalesRepository(sale: demoSale(), store: demoStore);
+      await tester.pumpWidget(_app(_pos(sales)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('no longer listed'), findsOneWidget);
+      await tester.tap(find.textContaining('Cart (1)').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Increase'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open payment'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Retry ·'));
+      await tester.pumpAndSettle();
+      expect(sales.cashSaleCalls.single['items'], hasLength(2));
+      expect(sales.cashSaleCalls.single['idempotency_key'], 'sale-restored-missing-0003');
+    });
   });
 
   group('money input and errors', () {
@@ -328,7 +439,24 @@ void main() {
     test('only an in-flight or network failure may have been saved', () {
       expect(mayHaveBeenSaved(Exception('timed out')), isTrue);
       expect(mayHaveBeenSaved(const PostgrestException(message: 'This operation is already being processed. Wait and refresh.')), isTrue);
-      expect(mayHaveBeenSaved(const PostgrestException(message: 'Insufficient stock')), isFalse);
+      expect(mayHaveBeenSaved(const PostgrestException(message: 'Insufficient stock', code: 'P0001')), isFalse);
+      expect(mayHaveBeenSaved(const PostgrestException(message: 'JWT expired', code: 'PGRST301')), isFalse);
+      expect(mayHaveBeenSaved(const PostgrestException(message: 'serialization failure', code: '40001')), isFalse);
+    });
+
+    test('gateway pages, truncated bodies and code-less errors may have been saved', () {
+      expect(mayHaveBeenSaved(const PostgrestException(message: '<html>502 Bad Gateway</html>', code: '502')), isTrue);
+      expect(mayHaveBeenSaved(const PostgrestException(message: '{"truncated', code: '200')), isTrue);
+      expect(mayHaveBeenSaved(const PostgrestException(message: 'Insufficient stock')), isTrue);
+    });
+
+    test('a reused key with a different request is shown as already saved', () async {
+      const e = PostgrestException(
+          message: 'This retry does not match the original request for this operation key.', code: 'P0001');
+      expect(mayHaveBeenSaved(e), isTrue);
+      expect(friendlyError(e), contains('Check Sales history'));
+      await AppLanguage.instance.setLanguage('so');
+      expect(friendlyError(e), contains('Taariikhda Iibka'));
     });
   });
 

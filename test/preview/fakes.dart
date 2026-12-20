@@ -44,6 +44,7 @@ class FakeSalesRepository extends SalesRepository {
   final List<Map<String, dynamic>> cashSaleCalls = [];
   final List<Map<String, dynamic>> creditRequestCalls = [];
   Object? failNextCashSaleWith;
+  final List<Object> cashSaleFailures = [];
 
   @override
   Future<String> createCashSale({
@@ -61,7 +62,8 @@ class FakeSalesRepository extends SalesRepository {
       'discount': discount,
       'idempotency_key': idempotencyKey,
     });
-    final failure = failNextCashSaleWith;
+    final failure = failNextCashSaleWith ??
+        (cashSaleFailures.isEmpty ? null : cashSaleFailures.removeAt(0));
     if (failure != null) {
       failNextCashSaleWith = null;
       throw failure;

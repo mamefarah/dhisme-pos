@@ -23,6 +23,11 @@ String friendlyError(Object error, {String? fallback}) {
           'Iibkan weli waa la socodsiinayaa. Sug daqiiqad, kadib taabo "Mar kale isku day".',
           'This sale is still being processed. Wait a moment, then tap Retry.');
     }
+    if (msg.contains('does not match the original request')) {
+      return _t(
+          'Isku daygii hore waa la keydiyay, laakiin iibkan waa ka duwan yahay. Ka hubi Taariikhda Iibka, kadib dooro "Bilow mar kale".',
+          'The earlier attempt was saved, but this sale is different. Check Sales history, then choose Start over.');
+    }
     if (msg.contains('must equal sale total')) {
       return _t(
           'Wadarta bixinadu la mid ma aha wadarta iibka. Hubi qaybaha bixinta.',
@@ -86,10 +91,22 @@ String friendlyError(Object error, {String? fallback}) {
   return otherwise;
 }
 
+final _sqlState = RegExp(r'^[0-9A-Z]{5}$');
+
 /// Whether a failed write may still have been committed on the server.
-/// A database error means the transaction rolled back, except when the
-/// idempotency guard reports the same operation is still in flight.
+/// Only an error raised by PostgreSQL (a SQLSTATE) or rejected by PostgREST
+/// (PGRST...) proves the transaction rolled back. postgrest-dart also throws
+/// PostgrestException with the HTTP status as the code for gateway pages and
+/// truncated bodies - even on 200 - and those can follow a committed sale.
+/// The idempotency guard's "in flight" and "does not match" errors both mean
+/// an earlier attempt with this key exists.
 bool mayHaveBeenSaved(Object error) {
   if (error is! PostgrestException) return true;
-  return error.message.toLowerCase().contains('already being processed');
+  final message = error.message.toLowerCase();
+  if (message.contains('already being processed') ||
+      message.contains('does not match the original request')) {
+    return true;
+  }
+  final code = error.code ?? '';
+  return !(_sqlState.hasMatch(code) || code.startsWith('PGRST'));
 }

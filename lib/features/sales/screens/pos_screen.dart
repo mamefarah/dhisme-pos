@@ -72,6 +72,10 @@ class _PosScreenState extends State<PosScreen>
   // (timeout, lost connection, or an attempt restored after a restart). Editing is locked so a
   // retry sends the identical request instead of a different sale under the same key.
   bool _outcomeUnknown = false;
+  // The exact request sent under _operationKey. A retry resends it unchanged because the
+  // server rejects a reused key whose request differs.
+  CheckoutAttempt? _pendingAttempt;
+  bool _restoreChecked = false;
   bool _dataLoading = true;
   bool _paymentOpen = false;
   late final TabController _tabs = TabController(length: 2, vsync: this);
@@ -139,7 +143,11 @@ class _PosScreenState extends State<PosScreen>
         _categories = (results[2] as List).cast<Map<String, dynamic>>();
         _dataLoading = false;
       });
-      await _restorePendingAttempt();
+      // Only a fresh screen needs the stored attempt; afterwards in-memory state is newer.
+      if (!_restoreChecked) {
+        _restoreChecked = true;
+        await _restorePendingAttempt();
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _dataLoading = false);
@@ -267,6 +275,7 @@ class _PosScreenState extends State<PosScreen>
       _bankSplitCtrl.clear();
       _mobileSplitCtrl.clear();
       _operationKey = null;
+      _pendingAttempt = null;
       _outcomeUnknown = false;
     });
   }
@@ -405,6 +414,13 @@ class _PosScreenState extends State<PosScreen>
 
   Future<void> _submit() async {
     if (_loading) return;
+    final pending = _pendingAttempt;
+    if (_outcomeUnknown &&
+        pending != null &&
+        pending.operationKey == _operationKey) {
+      await _send(pending);
+      return;
+    }
     if (_cart.isEmpty) {
       _showError(context.tr(
         'Cart-ku wuu madhan yahay. Ku dar alaab ka hor intaadan iibka dhamaystirin.',
@@ -436,29 +452,44 @@ class _PosScreenState extends State<PosScreen>
       return;
     }
     _operationKey ??= newOperationKey(isCredit ? 'credit-request' : 'sale');
-    final items = _cart
-        .map((c) => {'product_id': c.product.id, 'quantity': c.quantity})
-        .toList();
-    final requestDiscount = centsAsDecimal(_discountCents);
+    await _send(CheckoutAttempt(
+      operationKey: _operationKey!,
+      kind: isCredit ? 'credit_request' : 'cash_sale',
+      items: _cart
+          .map((c) => {'product_id': c.product.id, 'quantity': c.quantity})
+          .toList(),
+      payments: payments ?? const [],
+      discount: centsAsDecimal(_discountCents),
+      customerId: _customerId,
+      reason: _reason.text.trim().isEmpty ? null : _reason.text.trim(),
+    ));
+  }
+
+  Future<void> _send(CheckoutAttempt attempt) async {
+    final isCredit = attempt.kind == 'credit_request';
+    final wasUncertain = _outcomeUnknown;
     // Set before the first await so a second tap cannot start a parallel submit.
     _update(() => _loading = true);
     try {
-      await _checkoutStore.save(
-        operationKey: _operationKey!,
-        kind: isCredit ? 'credit_request' : 'cash_sale',
-        items: items,
-        payments: payments ?? const [],
-        discount: requestDiscount,
-        customerId: _customerId,
-        reason: _reason.text.trim().isEmpty ? null : _reason.text.trim(),
-      );
+      if (!wasUncertain) {
+        await _checkoutStore.save(
+          operationKey: attempt.operationKey,
+          kind: attempt.kind,
+          items: attempt.items,
+          payments: attempt.payments,
+          discount: attempt.discount,
+          customerId: attempt.customerId,
+          reason: attempt.reason,
+        );
+        _pendingAttempt = attempt;
+      }
       if (isCredit) {
         await _salesRepo.requestCreditSale(
-          items: items,
-          customerId: _customerId!,
-          reason: _reason.text.trim(),
-          discount: requestDiscount,
-          idempotencyKey: _operationKey,
+          items: attempt.items,
+          customerId: attempt.customerId!,
+          reason: attempt.reason ?? '',
+          discount: attempt.discount,
+          idempotencyKey: attempt.operationKey,
         );
         if (!mounted) return;
         ScaffoldMessenger.of(context)
@@ -475,11 +506,11 @@ class _PosScreenState extends State<PosScreen>
         _closePayment();
       } else {
         final saleId = await _salesRepo.createCashSale(
-          items: items,
-          payments: payments!,
-          customerId: _customerId,
-          discount: requestDiscount,
-          idempotencyKey: _operationKey,
+          items: attempt.items,
+          payments: attempt.payments,
+          customerId: attempt.customerId,
+          discount: attempt.discount,
+          idempotencyKey: attempt.operationKey,
         );
         if (!mounted) return;
         _clearCart();
@@ -497,7 +528,10 @@ class _PosScreenState extends State<PosScreen>
       }
     } catch (e) {
       if (mounted) {
-        _outcomeUnknown = mayHaveBeenSaved(e);
+        // A refusal proves nothing was saved only for a first attempt. After an uncertain
+        // attempt, a later refusal (an expired session, say) says nothing about the original.
+        _outcomeUnknown = wasUncertain || mayHaveBeenSaved(e);
+        if (!_outcomeUnknown) _invalidatePendingOperation();
         _showError(friendlyError(
           e,
           fallback: context.tr(
@@ -563,6 +597,7 @@ class _PosScreenState extends State<PosScreen>
   void _invalidatePendingOperation() {
     if (_operationKey == null) return;
     _operationKey = null;
+    _pendingAttempt = null;
     unawaited(_checkoutStore.clear());
   }
 
@@ -571,19 +606,44 @@ class _PosScreenState extends State<PosScreen>
     if (!mounted || attempt == null) return;
     final productsById = {for (final product in _products) product.id: product};
     final restored = <CartLine>[];
+    var missing = 0;
     for (final item in attempt.items) {
       final product = productsById[item['product_id'] as String?];
       final quantity = (item['quantity'] as num?)?.toDouble();
-      if (product == null || quantity == null || quantity <= 0) return;
+      if (product == null || quantity == null || quantity <= 0) {
+        missing++;
+        continue;
+      }
       restored.add(CartLine(product, quantity));
     }
-    if (restored.isEmpty) return;
+    // Never drop an attempt that may be saved: Retry resends the stored request even if
+    // the cart can no longer show every line.
+    if (missing > 0) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(
+          content: Text(context.tr(
+            'Iibkii aan dhammaan qaar ka mid ah alaabtiisa hadda lama arko. Ka hubi Taariikhda Iibka ka hor intaadan bilaabin mar kale.',
+            'Some items from the unfinished sale are no longer listed. Check Sales history before you start over.',
+          )),
+          action: SnackBarAction(
+            label: context.tr('Bilow mar kale', 'Start over'),
+            onPressed: _startOver,
+          ),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 10),
+        ));
+    }
     setState(() {
       _cart
         ..clear()
         ..addAll(restored);
       _operationKey = attempt.operationKey;
+      _pendingAttempt = attempt;
       _outcomeUnknown = true;
+      _referenceCtrl.text = attempt.payments.length == 1
+          ? (attempt.payments.single['reference_no'] as String? ?? '')
+          : '';
       _customerId = attempt.customerId;
       _reason.text = attempt.reason ?? '';
       _discountCtrl.text = attempt.discount;
