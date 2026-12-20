@@ -2,24 +2,32 @@ import 'package:flutter/material.dart';
 import '../../../core/i18n/app_language.dart';
 import '../../../core/utils/errors.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/status_chip.dart';
 import '../../auth/models/app_profile.dart';
 import '../data/customer_repository.dart';
 import '../models/customer.dart';
 import 'customer_detail_screen.dart';
 import 'customer_form_screen.dart';
+import 'record_payment_screen.dart';
 
 class CustomersScreen extends StatefulWidget {
-  const CustomersScreen({super.key, required this.profile, this.initialDebtOnly = false});
+  const CustomersScreen(
+      {super.key,
+      required this.profile,
+      this.initialDebtOnly = false,
+      this.repository});
   final AppProfile profile;
   final bool initialDebtOnly;
+  final CustomerRepository? repository;
 
   @override
   State<CustomersScreen> createState() => _CustomersScreenState();
 }
 
 class _CustomersScreenState extends State<CustomersScreen> {
-  final _repo = CustomerRepository();
+  late final _repo = widget.repository ?? CustomerRepository();
   final _search = TextEditingController();
   late Future<List<Customer>> _future;
   late bool _debtOnly;
@@ -57,7 +65,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 icon: const Icon(Icons.add),
                 tooltip: context.tr('Ku dar macmiil', 'Add customer'),
                 onPressed: () async {
-                  final added = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => CustomerFormScreen(profile: widget.profile)));
+                  final added = await Navigator.of(context).push<bool>(
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              CustomerFormScreen(profile: widget.profile)));
                   if (added == true) _reload();
                 },
               ),
@@ -71,7 +82,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 controller: _search,
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
-                  labelText: context.tr('Ku raadi magac ama telefoon', 'Search by name or phone'),
+                  labelText: context.tr(
+                      'Ku raadi magac ama telefoon', 'Search by name or phone'),
                   isDense: true,
                 ),
                 onChanged: (_) => _reload(),
@@ -79,14 +91,27 @@ class _CustomersScreenState extends State<CustomersScreen> {
             ),
             const SizedBox(height: 8),
             SizedBox(
-              height: 36,
+              height: 56,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 children: [
-                  _FilterChip(label: context.tr('Dhammaan', 'All'), selected: !_debtOnly, onTap: () => setState(() { _debtOnly = false; _reload(); })),
+                  _FilterChip(
+                      label: context.tr('Dhammaan', 'All'),
+                      selected: !_debtOnly,
+                      onTap: () => setState(() {
+                            _debtOnly = false;
+                            _reload();
+                          })),
                   const SizedBox(width: 8),
-                  _FilterChip(label: context.tr('Deyn leh', 'Has debt'), selected: _debtOnly, color: Colors.red, onTap: () => setState(() { _debtOnly = true; _reload(); })),
+                  _FilterChip(
+                      label: context.tr('Deyn leh', 'Has debt'),
+                      selected: _debtOnly,
+                      color: Colors.red,
+                      onTap: () => setState(() {
+                            _debtOnly = true;
+                            _reload();
+                          })),
                 ],
               ),
             ),
@@ -99,34 +124,70 @@ class _CustomersScreenState extends State<CustomersScreen> {
                     return Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
-                        child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          const Icon(Icons.error_outline, size: 48, color: Colors.red),
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(Icons.error_outline,
+                              size: 48, color: Colors.red),
                           const SizedBox(height: 12),
-                          Text(friendlyError(snapshot.error!, fallback: 'Could not load customers.'), textAlign: TextAlign.center),
+                          Text(
+                              friendlyError(snapshot.error!,
+                                  fallback: 'Could not load customers.'),
+                              textAlign: TextAlign.center),
                           const SizedBox(height: 12),
-                          FilledButton.icon(onPressed: _reload, icon: const Icon(Icons.refresh), label: Text(context.tr('Mar kale isku day', 'Try Again'))),
+                          FilledButton.icon(
+                              onPressed: _reload,
+                              icon: const Icon(Icons.refresh),
+                              label: Text(context.tr(
+                                  'Mar kale isku day', 'Try Again'))),
                         ]),
                       ),
                     );
                   }
-                  if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                  if (!snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
                   final customers = snapshot.data!;
                   if (customers.isEmpty && _search.text.isEmpty && !_debtOnly) {
-                    return EmptyState(message: canEdit ? context.tr('Weli macmiil ma jiro. Taabo + si aad macmiilka koowaad ugu darto.', 'No customers yet. Tap + to add your first customer.') : context.tr('Weli macmiil ma jiro.', 'No customers yet.'));
+                    return EmptyState(
+                        message: canEdit
+                            ? context.tr(
+                                'Weli macmiil ma jiro. Taabo + si aad macmiilka koowaad ugu darto.',
+                                'No customers yet. Tap + to add your first customer.')
+                            : context.tr(
+                                'Weli macmiil ma jiro.', 'No customers yet.'));
                   }
-                  if (customers.isEmpty) return EmptyState(message: context.tr('Macmiil ku habboon raadinta lama helin.', 'No customers match your search.'));
+                  if (customers.isEmpty) {
+                    return EmptyState(
+                        message: context.tr(
+                            'Macmiil ku habboon raadinta lama helin.',
+                            'No customers match your search.'));
+                  }
+                  final showSummary = _search.text.trim().isEmpty;
                   return RefreshIndicator(
                     onRefresh: () async => _reload(),
                     child: ListView.builder(
-                      padding: const EdgeInsets.all(12),
-                      itemCount: customers.length,
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                      itemCount: customers.length + (showSummary ? 1 : 0),
                       itemBuilder: (context, index) {
-                        final c = customers[index];
+                        if (showSummary && index == 0) {
+                          return _DebtSummary(customers: customers);
+                        }
+                        final c = customers[index - (showSummary ? 1 : 0)];
                         return _CustomerTile(
                           customer: c,
                           onTap: () async {
-                            final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => CustomerDetailScreen(customer: c, profile: widget.profile)));
+                            final changed = await Navigator.of(context)
+                                .push<bool>(MaterialPageRoute(
+                                    builder: (_) => CustomerDetailScreen(
+                                        customer: c, profile: widget.profile)));
                             if (changed == true) _reload();
+                          },
+                          onRecordPayment: () async {
+                            final recorded = await Navigator.of(context)
+                                .push<bool>(MaterialPageRoute(
+                                    builder: (_) =>
+                                        RecordPaymentScreen(customer: c)));
+                            if (recorded == true) _reload();
                           },
                         );
                       },
@@ -143,7 +204,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
 }
 
 class _FilterChip extends StatelessWidget {
-  const _FilterChip({required this.label, required this.selected, required this.onTap, this.color});
+  const _FilterChip(
+      {required this.label,
+      required this.selected,
+      required this.onTap,
+      this.color});
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -152,64 +217,157 @@ class _FilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = color ?? Theme.of(context).colorScheme.primary;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? c.withValues(alpha: 0.15) : Colors.grey.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: selected ? c : Colors.grey.shade300),
-        ),
-        child: Text(label, style: TextStyle(fontSize: 12, fontWeight: selected ? FontWeight.bold : FontWeight.normal, color: selected ? c : Colors.black54)),
-      ),
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onTap(),
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      showCheckmark: selected,
+      selectedColor: c.withValues(alpha: 0.15),
+      backgroundColor: Colors.white,
+      side: BorderSide(color: selected ? c : Colors.grey.shade400),
+      labelStyle: TextStyle(
+          fontSize: 14,
+          fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+          color: Colors.black87),
+    );
+  }
+}
+
+class _DebtSummary extends StatelessWidget {
+  const _DebtSummary({required this.customers});
+  final List<Customer> customers;
+
+  @override
+  Widget build(BuildContext context) {
+    final owing = customers.where((c) => c.hasDebt).toList();
+    final total = owing.fold<double>(0, (sum, c) => sum + c.totalBalance);
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              owing.isEmpty
+                  ? context.tr('Qofna deyn kuma laha', 'Nobody owes you money')
+                  : context.tr('${owing.length} macmiil ayaa deyn leh',
+                      '${owing.length} customers owe'),
+              style: theme.textTheme.titleMedium,
+            ),
+            if (owing.isNotEmpty)
+              StatusChip(
+                  tone: StatusTone.warning,
+                  icon: Icons.account_balance_wallet_outlined,
+                  label: '${context.tr('Wadar', 'Total')} ${money(total)}'),
+          ]),
     );
   }
 }
 
 class _CustomerTile extends StatelessWidget {
-  const _CustomerTile({required this.customer, required this.onTap});
+  const _CustomerTile(
+      {required this.customer,
+      required this.onTap,
+      required this.onRecordPayment});
   final Customer customer;
   final VoidCallback onTap;
+  final VoidCallback onRecordPayment;
+
+  (String, StatusTone) _status(BuildContext context) {
+    final c = customer;
+    if (c.creditBlocked) {
+      return (
+        context.tr('Deynta waa la xiray', 'Credit blocked'),
+        StatusTone.danger
+      );
+    }
+    if (c.hasLimit && c.totalBalance > c.creditLimit) {
+      return (
+        context.tr('Xadka wuu dhaafay', 'Over credit limit'),
+        StatusTone.danger
+      );
+    }
+    if (c.hasDebt) {
+      return (context.tr('Deyn leh', 'Has debt'), StatusTone.warning);
+    }
+    return (context.tr('Wax deyn ah kuma laha', 'Paid up'), StatusTone.success);
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = customer;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
+    final theme = Theme.of(context);
+    final (label, tone) = _status(context);
+    final contact = [
+      if (c.phone != null) c.phone!,
+      if (c.location != null) c.location!
+    ].join(' • ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: AppCard(
         onTap: onTap,
-        leading: CircleAvatar(
-          backgroundColor: c.hasDebt ? Colors.red.shade50 : Colors.green.shade50,
-          child: Icon(Icons.person_outline, color: c.hasDebt ? Colors.red.shade700 : Colors.green.shade700),
-        ),
-        title: Row(children: [
-          Expanded(child: Text(c.name, style: TextStyle(fontWeight: FontWeight.bold, color: c.isActive ? null : Colors.black45))),
-          if (!c.isActive)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(color: Colors.grey.shade200, borderRadius: BorderRadius.circular(8)),
-              child: Text(context.tr('Aan shaqayn', 'Inactive'), style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(c.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: c.isActive
+                                ? null
+                                : theme.colorScheme.onSurfaceVariant)),
+                    const SizedBox(height: 2),
+                    Text(
+                        contact.isNotEmpty
+                            ? contact
+                            : context.tr(
+                                'Xog xiriir ma jirto', 'No contact info'),
+                        style: theme.textTheme.bodySmall),
+                  ]),
             ),
+            const SizedBox(width: 12),
+            Text(money(c.totalBalance),
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  StatusChip(label: label, tone: tone),
+                  if (!c.isActive)
+                    StatusChip(
+                        label: context.tr('Aan shaqayn', 'Inactive'),
+                        tone: StatusTone.neutral),
+                ]),
+                if (c.hasDebt)
+                  OutlinedButton.icon(
+                    onPressed: onRecordPayment,
+                    icon: const Icon(Icons.payments_outlined),
+                    label:
+                        Text(context.tr('Diiwaangeli lacag', 'Record payment')),
+                    style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48)),
+                  ),
+              ],
+            ),
+          ),
         ]),
-        subtitle: Text(
-          [if (c.phone != null) c.phone!, if (c.location != null) c.location!].join(' • ').let((s) => s.isNotEmpty ? s : context.tr('Xog xiriir ma jirto', 'No contact info')),
-          style: const TextStyle(fontSize: 12),
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(money(c.totalBalance), style: TextStyle(fontWeight: FontWeight.bold, color: c.hasDebt ? Colors.red.shade700 : Colors.green.shade700)),
-            const Icon(Icons.chevron_right, color: Colors.black26, size: 18),
-          ],
-        ),
       ),
     );
   }
-}
-
-extension<T> on T {
-  R let<R>(R Function(T) f) => f(this);
 }

@@ -24,7 +24,10 @@ class FakeCustomerRepository extends CustomerRepository {
   @override
   Future<List<Customer>> listCustomers(
           {String search = '', bool debtOnly = false}) async =>
-      customers;
+      customers
+          .where((c) => !debtOnly || c.hasDebt)
+          .where((c) => search.isEmpty || c.name.toLowerCase().contains(search.toLowerCase()))
+          .toList();
 }
 
 class FakeDashboardRepository extends DashboardRepository {

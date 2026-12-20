@@ -5,6 +5,8 @@ import 'package:dhisme_pos/core/i18n/app_language.dart';
 import 'package:dhisme_pos/core/theme/app_theme.dart';
 import 'package:dhisme_pos/features/auth/screens/startup_screen.dart';
 import 'package:dhisme_pos/features/dashboard/screens/dashboard_screen.dart';
+import 'package:dhisme_pos/features/customers/models/customer.dart';
+import 'package:dhisme_pos/features/customers/screens/customers_screen.dart';
 import 'package:dhisme_pos/features/products/screens/products_screen.dart';
 import 'package:dhisme_pos/features/purchases/screens/purchases_screen.dart';
 import 'package:dhisme_pos/features/sales/screens/pos_screen.dart';
@@ -214,6 +216,20 @@ void main() {
       await _cachePhotos(tester, photoBase);
       await pumpPhone(tester, _app(ProductsScreen(profile: demoOwner, repository: FakeProductRepository(buildDemoProducts(photoBase: photoBase), demoCategories))), boundaryKey: key);
       await savePng(tester, key, '$_out/batch2/20_products_$lang.png');
+    }, skip: skip != null);
+  }
+
+  for (final lang in ['en', 'so']) {
+    testWidgets('after: customers and debt ($lang)', (tester) async {
+      await AppLanguage.instance.setLanguage(lang);
+      final key = GlobalKey();
+      const customers = [
+        ...demoCustomers,
+        Customer(id: 'c-3', storeId: demoStoreId, name: 'Jigjiga Builders', phone: '+251 915 220 104', totalBalance: 52000, creditLimit: 50000, isActive: true),
+        Customer(id: 'c-4', storeId: demoStoreId, name: 'Faysal Contractors', totalBalance: 9600, creditBlocked: true, isActive: true),
+      ];
+      await pumpPhone(tester, _app(CustomersScreen(profile: demoOwner, repository: FakeCustomerRepository(customers))), boundaryKey: key);
+      await savePng(tester, key, '$_out/batch2/30_customers_$lang.png');
     }, skip: skip != null);
   }
 }
