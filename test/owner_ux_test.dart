@@ -1,5 +1,6 @@
 import 'package:dhisme_pos/core/i18n/app_language.dart';
 import 'package:dhisme_pos/core/theme/app_theme.dart';
+import 'package:dhisme_pos/core/widgets/product_photo.dart';
 import 'package:dhisme_pos/features/approvals/data/approval_repository.dart';
 import 'package:dhisme_pos/features/dashboard/screens/dashboard_screen.dart';
 import 'package:dhisme_pos/features/dashboard/screens/owner_home_screen.dart';
@@ -73,7 +74,7 @@ void main() {
       expect(serverCount, 2);
       expect(find.text('PVC Pipe 4 in'), findsOneWidget, reason: 'out of stock is part of the dashboard count');
       expect(find.text('Roofing Sheet 3 m'), findsOneWidget);
-      expect(find.byType(ListTile), findsNWidgets(serverCount));
+      expect(find.byType(ProductPhoto), findsNWidgets(serverCount));
     });
 
     testWidgets('typing a search does not reload the catalogue', (tester) async {

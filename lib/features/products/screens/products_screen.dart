@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import '../../../core/i18n/app_language.dart';
 import '../../../core/utils/errors.dart';
 import '../../../core/utils/money.dart';
+import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/empty_state.dart';
+import '../../../core/widgets/product_photo.dart';
+import '../../../core/widgets/status_chip.dart';
 import '../../auth/models/app_profile.dart';
+import '../../purchases/screens/new_purchase_v2_screen.dart';
 import '../../purchases/screens/purchases_screen.dart';
 import '../../suppliers/screens/suppliers_screen.dart';
 import '../data/product_repository.dart';
@@ -49,6 +53,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
   Future<void> _addProduct() async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductFormScreen(profile: widget.profile)));
     _reload();
+  }
+
+  Future<void> _receiveStock() async {
+    final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const NewPurchaseV2Screen()));
+    if (changed == true) _reload();
   }
 
   List<Product> _applyFilter(List<Product> loaded) {
@@ -162,14 +171,23 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     return EmptyState(message: canEdit ? context.tr('Weli alaab ma jirto. Taabo "Ku dar alaab".', 'No products yet. Tap "Add product".') : context.tr('Weli alaab ma jirto.', 'No products yet.'));
                   }
                   if (filtered.isEmpty) return EmptyState(message: context.tr('Alaab ku habboon filter-kan lama helin.', 'No products match this filter.'));
+                  final restock = snapshot.data!.where((p) => p.needsRestock).length;
                   return RefreshIndicator(
                     onRefresh: () async => _reload(),
                     child: ListView.builder(
                       // Bottom room so the Add product button never covers the last product.
-                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
-                      itemCount: filtered.length,
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 88),
+                      itemCount: filtered.length + 1,
                       itemBuilder: (context, index) {
-                        final p = filtered[index];
+                        if (index == 0) {
+                          return _Summary(
+                            total: snapshot.data!.length,
+                            restock: restock,
+                            onRestockTap: () => setState(() => _filter = StockFilter.lowStock),
+                            onReceiveStock: canEdit ? _receiveStock : null,
+                          );
+                        }
+                        final p = filtered[index - 1];
                         return _ProductTile(product: p, onTap: () async {
                           final changed = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => ProductDetailScreen(product: p, profile: widget.profile)));
                           if (changed == true) _reload();
@@ -211,44 +229,86 @@ class _FilterChip extends StatelessWidget {
   }
 }
 
+class _Summary extends StatelessWidget {
+  const _Summary({required this.total, required this.restock, required this.onRestockTap, this.onReceiveStock});
+  final int total;
+  final int restock;
+  final VoidCallback onRestockTap;
+  final VoidCallback? onReceiveStock;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Row(children: [
+        Expanded(
+          child: Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text(context.tr('$total alaab', '$total products'), style: Theme.of(context).textTheme.titleMedium),
+            if (restock > 0)
+              InkWell(
+                onTap: onRestockTap,
+                borderRadius: BorderRadius.circular(20),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: StatusChip(
+                    tone: StatusTone.warning,
+                    label: context.tr('$restock yar ama dhammaatay', '$restock low or out'),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+        if (onReceiveStock != null)
+          OutlinedButton.icon(
+            onPressed: onReceiveStock,
+            icon: const Icon(Icons.local_shipping_outlined),
+            label: Text(context.tr('Iibsi cusub', 'Receive stock')),
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+          ),
+      ]),
+    );
+  }
+}
+
 class _ProductTile extends StatelessWidget {
   const _ProductTile({required this.product, required this.onTap});
   final Product product;
   final VoidCallback onTap;
 
+  String _qty(double v) => v.toStringAsFixed(v % 1 == 0 ? 0 : 2);
+
   @override
   Widget build(BuildContext context) {
     final p = product;
-    Color stockColor() {
-      if (p.isOutOfStock) return Colors.red.shade700;
-      if (p.isLowStock) return Colors.orange.shade700;
-      return Colors.green.shade700;
-    }
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: AppCard(
         onTap: onTap,
-        leading: CircleAvatar(
-          backgroundColor: stockColor().withValues(alpha: 0.12),
-          child: Text(p.unit.substring(0, 1).toUpperCase(), style: TextStyle(color: stockColor(), fontWeight: FontWeight.bold)),
-        ),
-        title: Row(children: [
-          Expanded(child: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold))),
-          if (p.isOutOfStock) _badge(context.tr('MA JIRO', 'OUT'), Colors.red.shade700) else if (p.isLowStock) _badge(context.tr('YAR', 'LOW'), Colors.orange.shade700),
+        padding: const EdgeInsets.all(10),
+        child: Row(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(width: 56, child: ProductPhoto(name: p.name, imageUrl: p.imageUrl, aspectRatio: 1, dimmed: p.isOutOfStock)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text('${context.tr('Kayd', 'Stock')}: ${_qty(p.currentStock)} ${p.unit}  •  ${money(p.sellingPrice)}', style: theme.textTheme.bodySmall),
+              if (p.categoryName != null) Text(p.categoryName!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+              if (p.needsRestock) ...[
+                const SizedBox(height: 6),
+                p.isOutOfStock
+                    ? StatusChip(tone: StatusTone.danger, label: context.tr('Wuu dhammaaday', 'Out of stock'))
+                    : StatusChip(tone: StatusTone.warning, label: context.tr('Kayd yar', 'Low stock')),
+              ],
+            ]),
+          ),
+          Icon(Icons.chevron_right, color: theme.colorScheme.onSurfaceVariant),
         ]),
-        subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${context.tr('Kayd', 'Stock')}: ${p.currentStock.toStringAsFixed(p.currentStock % 1 == 0 ? 0 : 2)} ${p.unit}  •  ${money(p.sellingPrice)}', style: const TextStyle(fontSize: 12)),
-          if (p.categoryName != null) Text(p.categoryName!, style: const TextStyle(fontSize: 11, color: Colors.black45)),
-        ]),
-        trailing: const Icon(Icons.chevron_right, color: Colors.black26),
-        isThreeLine: p.categoryName != null,
       ),
     );
   }
-
-  Widget _badge(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
-        child: Text(text, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: color)),
-      );
 }
